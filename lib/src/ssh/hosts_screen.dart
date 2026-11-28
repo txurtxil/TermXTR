@@ -23,7 +23,6 @@ import 'snippets_screen.dart';
 import 'ssh_server_screen.dart';
 import 'tunnels_screen.dart';
 import 'known_hosts_screen.dart';
-import 'host_map_screen.dart';
 import '../terminal/terminal_session.dart';
 import '../sftp/transfers_screen.dart';
 import 'power_service.dart';

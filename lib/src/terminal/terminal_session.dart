@@ -390,6 +390,7 @@ class TerminalSession {
     unawaited(CommandHistory.load(host.id));
     terminal.write('\x1b[90mConectando a ${host.username}@${host.hostname}:${host.port}...\x1b[0m\r\n');
     _hostKeyRejectInfo = null;
+    bool usedAppIdentity = false;
     try {
       // v2.7.0: ProxyJump — el transporte puede ser un canal direct-tcpip
       // a traves del host salto (SSHForwardChannel implementa SSHSocket).
@@ -402,7 +403,13 @@ class TerminalSession {
             .timeout(const Duration(seconds: 12));
       }
 
-      // v2.16.1: la clave del host y la identidad NO son excluyentes.
+      
+      // v2.41.0: aviso claro si falla auth con la identidad de la app
+      try {
+        final id = await IdentityService.loadIdentity();
+        usedAppIdentity = id != null && id.isNotEmpty;
+      } catch (_) {}
+// v2.16.1: la clave del host y la identidad NO son excluyentes.
       // Antes: si el host tenia keyPath (aunque fuera un fichero viejo no
       // autorizado en el servidor), la identidad de la app ni se intentaba
       // y el password tampoco -> SSHAuthFailError en bucle (visto en z1:
@@ -526,11 +533,20 @@ class TerminalSession {
       }
       final msg = e.toString().replaceAll('\n', ' ');
       terminal.write('\r\n\x1b[31m[conexión fallida: $msg]\x1b[0m\r\n');
-      // v2.16.1: la auth fallida tiene SIEMPRE las mismas 3 causas; se
-      // listan para que el usuario no tenga que adivinar (visto en z1:
-      // keyPath caducado + identidad no autorizada + password ausente).
-      terminal.write(
-          '\x1b[90mCausas típicas: (1) la clave del host no está autorizada en el servidor, (2) la identidad de la app no está en authorized_keys del servidor (copia la pública en \x1b[0m\x1b[33mHosts → ⋮ → Identidad SSH\x1b[0m\x1b[90m), (3) falta la contraseña (guárdala en Hosts → editar).\x1b[0m\r\n');
+      // v2.41.0: aviso específico si se usó la identidad de la app
+      if (usedAppIdentity && (host.keyPath == null || host.keyPath!.trim().isEmpty)) {
+        terminal.write(
+          '\x1b[33m[Identidad de TermXTR no autorizada o regenerada tras reinstalación/restore]\x1b[0m\r\n'
+          '\x1b[90m→ Hosts → Identidad SSH → Copiar pública\r\n'
+          '→ Autorizala desde un dispositivo ya autorizado:\r\n'
+          '   echo \"CLAVE_PUBLICA\" >> ~/.ssh/authorized_keys\r\n'
+          '→ O conecta una vez con contraseña y usa \"Instalar clave\".\x1b[0m\r\n'
+        );
+      } else {
+        // v2.16.1: la auth fallida tiene SIEMPRE las mismas 3 causas
+        terminal.write(
+            '\x1b[90mCausas típicas: (1) la clave del host no está autorizada en el servidor, (2) la identidad de la app no está en authorized_keys del servidor (copia la pública en \x1b[0m\x1b[33mHosts → ⋮ → Identidad SSH\x1b[0m\x1b[90m), (3) falta la contraseña (guárdala en Hosts → editar).\x1b[0m\r\n');
+      }
     }
   }
 

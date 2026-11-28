@@ -12,6 +12,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../storage/app_paths.dart';
 import 'monitor_models.dart';
+import 'threshold_store.dart';
 
 class AlertService {
   static final FlutterLocalNotificationsPlugin _plugin =
@@ -53,9 +54,10 @@ class AlertService {
     if (!_ready) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final alerts = <String>[];
+    final th = await ThresholdStore.forHost(hostId);
 
     for (final f in s.fs) {
-      if (f.pct >= 90) {
+      if (f.pct >= th.diskPct) {
         alerts.add('Disco ${f.mount} al ${f.pct.toStringAsFixed(0)}%');
       }
     }
@@ -70,14 +72,14 @@ class AlertService {
     // v2.35.0 - memoria/swap/FRA
     final ld = s.load;
     if (ld != null) {
-      if (ld.memPct >= 95) {
+      if (ld.memPct >= th.memPct) {
         alerts.add('Memoria al ${ld.memPct.toStringAsFixed(0)}% (sin caché)');
       }
-      if (ld.swapPct >= 50) {
+      if (ld.swapPct >= th.swapPct) {
         alerts.add('Swap al ${ld.swapPct.toStringAsFixed(0)}%');
       }
     }
-    if (s.oracle.present && s.oracle.up && s.oracle.fraPct >= 85) {
+    if (s.oracle.present && s.oracle.up && s.oracle.fraPct >= th.fraPct) {
       alerts.add('FRA Oracle al ${s.oracle.fraPct}% (archivelog)');
     }
 

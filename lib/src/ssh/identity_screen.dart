@@ -240,6 +240,15 @@ class _IdentityScreenState extends State<IdentityScreen> {
                       icon: const Icon(Icons.copy),
                       label: const Text('Copiar clave publica'),
                     ),
+                    const SizedBox(height: 20),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        'Si acabas de reinstalar TermXTR o restaurar un backup, esta identidad es nueva.\n'
+                        'Cópiala e instálala en los hosts (o autorizala desde otro dispositivo ya autorizado).',
+                        style: TextStyle(color: AppColors.warn, fontSize: 13),
+                      ),
+                    ),
                   ],
                 ),
     );
