@@ -2,41 +2,22 @@
 //
 // Snippets v2.2.0: comandos reutilizables guardados. Cada snippet se
 // ejecuta en el host elegido con un toque (resultado en un dialogo).
+// v2.44.0: modelo Snippet movido a snippet.dart y ejecucion a
+// SnippetRunner (compartido con las acciones de notificacion).
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import '../ui/app_theme.dart';
 
 import '../storage/app_paths.dart';
-import 'identity_service.dart';
-import 'ssh_credentials_store.dart';
+import 'snippet.dart';
+import 'snippet_runner.dart';
 import 'ssh_host.dart';
 import 'ssh_hosts_service.dart';
 
-
-class Snippet {
-  final String id;
-  final String name;
-  final String command;
-  const Snippet(
-      {required this.id, required this.name, required this.command});
-
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'command': command};
-
-  static Snippet? fromJson(dynamic j) {
-    if (j is! Map) return null;
-    return Snippet(
-      id: (j['id'] ?? '').toString(),
-      name: (j['name'] ?? '').toString(),
-      command: (j['command'] ?? '').toString(),
-    );
-  }
-}
 
 class SnippetsScreen extends StatefulWidget {
   const SnippetsScreen({super.key});
@@ -65,13 +46,7 @@ class _SnippetsScreenState extends State<SnippetsScreen> {
     } catch (_) {
       _hosts = [];
     }
-    try {
-      if (await _file.exists()) {
-        final list = jsonDecode(await _file.readAsString()) as List;
-        _snippets =
-            list.map(Snippet.fromJson).whereType<Snippet>().toList();
-      }
-    } catch (_) {}
+    _snippets = await SnippetStore.load();
     if (!mounted) return;
     setState(() => _loading = false);
   }
@@ -152,54 +127,8 @@ class _SnippetsScreenState extends State<SnippetsScreen> {
     await _save();
   }
 
-  Future<String> _runOn(SshHost host, String command) async {
-    SSHSocket? socket;
-    try {
-if (host.jumpHostId != null && host.jumpHostId!.isNotEmpty) throw StateError('${host.name} usa ProxyJump: usalo desde la terminal');
-            socket = await SSHSocket.connect(host.hostname, host.port)
-          .timeout(const Duration(seconds: 12));
-      List<SSHKeyPair>? identities;
-      final keyPath = host.keyPath;
-      if (keyPath != null && keyPath.trim().isNotEmpty) {
-        final keyFile = await AppPaths.resolveKey(keyPath.trim());
-        if (keyFile != null) {
-          identities = SSHKeyPair.fromPem(await keyFile.readAsString());
-        }
-      }
-      String? pwd;
-      if (identities == null) {
-        identities = await IdentityService.loadIdentity();
-        pwd = await SshCredentialsStore.readPassword(host.id);
-      }
-      final client = SSHClient(
-        socket,
-        username: host.username,
-        identities: identities,
-        onPasswordRequest: () async => pwd,
-        onUserInfoRequest: (req) async => req.prompts
-            .map((p) => p.promptText.toLowerCase().contains('password') &&
-                    pwd != null
-                ? pwd
-                : '')
-            .toList(),
-        onVerifyHostKey: (type, fingerprint) async => true,
-        handshakeTimeout: const Duration(seconds: 12),
-        authTimeout: const Duration(seconds: 12),
-      );
-      final bytes = await client
-          .run(command)
-          .timeout(const Duration(seconds: 60));
-      final out = utf8.decode(bytes, allowMalformed: true).trim();
-      client.close();
-      unawaited(socket.close());
-      return out.isEmpty ? '(sin salida)' : out;
-    } catch (e) {
-      try {
-        socket?.close();
-      } catch (_) {}
-      return 'ERROR: $e';
-    }
-  }
+  Future<String> _runOn(SshHost host, String command) =>
+      SnippetRunner.run(host, command);
 
   Future<void> _run(Snippet s) async {
     if (_hosts.isEmpty) {

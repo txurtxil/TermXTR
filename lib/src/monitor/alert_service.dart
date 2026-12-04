@@ -4,12 +4,20 @@
 // estado: disco >= 90%, unidad auditada caida, instancia Oracle down.
 // Antispam: solo alerta al entrar en mal estado (o tras cooldown de 30 min)
 // y avisa tambien cuando se recupera. Estado persistido en JSON por host.
+// v2.44.0: las alertas llevan hasta 3 ACCIONES (los 3 primeros snippets del
+// store). El telefono ejecuta el snippet por SSH y responde con una
+// notificacion de resultado (canal termxtr_snip). Espejado a Android Wear
+// sin codigo Wear: la accion se pulsa en el reloj y corre en el telefono.
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../ssh/snippet.dart';
+import '../ssh/snippet_runner.dart';
+import '../ssh/ssh_host.dart';
+import '../ssh/ssh_hosts_service.dart';
 import '../storage/app_paths.dart';
 import 'monitor_models.dart';
 import 'threshold_store.dart';
@@ -27,7 +35,10 @@ class AlertService {
   static Future<void> init() async {
     try {
       const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-      await _plugin.initialize(const InitializationSettings(android: android));
+      await _plugin.initialize(
+        const InitializationSettings(android: android),
+        onDidReceiveNotificationResponse: _onResponse,
+      );
       _ready = true;
       try {
         await _plugin
@@ -90,7 +101,7 @@ class AlertService {
 
     if (alerts.isNotEmpty) {
       if (!prevBad || (now - lastTs) > _cooldownMs) {
-        await _notify(hostName, alerts.join(' · '));
+        await _notify(hostId, hostName, alerts.join(' · '));
         st['bad'] = true;
         st['ts'] = now;
         await _save();
@@ -98,26 +109,93 @@ class AlertService {
     } else if (prevBad) {
       st['bad'] = false;
       await _save();
-      await _notify(hostName, 'Recuperado: todo OK', recovery: true);
+      await _notify(hostId, hostName, 'Recuperado: todo OK', recovery: true);
     }
   }
 
-  static Future<void> _notify(String host, String body,
+  static Future<void> _notify(String hostId, String host, String body,
       {bool recovery = false}) async {
     try {
-      const android = AndroidNotificationDetails(
+      final actions = <AndroidNotificationAction>[];
+      if (!recovery) {
+        final snips = await SnippetStore.load();
+        for (final s in snips.take(3)) {
+          actions.add(AndroidNotificationAction(
+            'snip_${s.id}',
+            s.name,
+            showsUserInterface: false,
+          ));
+        }
+      }
+      final android = AndroidNotificationDetails(
         'termxtr_alerts',
         'Alertas de sistemas',
         channelDescription: 'Umbrales de discos, memoria, swap, servicios y Oracle',
         importance: Importance.high,
         priority: Priority.high,
+        actions: actions.isEmpty ? null : actions,
       );
       await _plugin.show(
         host.hashCode & 0x7fffffff,
         recovery ? 'TermXTR — $host recuperado' : 'ALERTA — $host',
         body,
-        const NotificationDetails(android: android),
+        NotificationDetails(android: android),
+        payload: 'host|$hostId',
       );
     } catch (_) {}
+  }
+
+  // v2.44.0: accion "Ejecutar snippet" pulsada desde la alerta (movil o
+  // reloj). Corre AQUI, en el telefono, y la salida vuelve como otra
+  // notificacion (canal termxtr_snip).
+  static Future<void> _onResponse(NotificationResponse response) async {
+    try {
+      final actionId = response.actionId;
+      if (actionId == null || !actionId.startsWith('snip_')) return;
+      final payload = response.payload;
+      if (payload == null || !payload.startsWith('host|')) return;
+      final hostId = payload.substring(5);
+      final snippetId = actionId.substring(5);
+
+      await SshHostsService.instance.loadFrom(AppPaths.base);
+      SshHost? host;
+      for (final h in SshHostsService.instance.hosts) {
+        if (h.id == hostId) {
+          host = h;
+          break;
+        }
+      }
+      if (host == null) return;
+      Snippet? snip;
+      for (final s in await SnippetStore.load()) {
+        if (s.id == snippetId) {
+          snip = s;
+          break;
+        }
+      }
+      if (snip == null) return;
+      final out = await SnippetRunner.run(host, snip.command);
+      await _showResult(host.name, snip.name, out);
+    } catch (_) {}
+  }
+
+  static Future<void> _showResult(
+      String hostName, String snipName, String out) async {
+    final trimmed = out.length > 350 ? '${out.substring(0, 350)}…' : out;
+    final android = AndroidNotificationDetails(
+      'termxtr_snip',
+      'Resultados de snippets',
+      channelDescription:
+          'Salida de snippets ejecutados desde las alertas (movil/reloj)',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      styleInformation: BigTextStyleInformation(trimmed),
+    );
+    await _plugin.show(
+      (hostName + snipName).hashCode & 0x7fffffff,
+      'Snippet: $snipName — $hostName',
+      trimmed,
+      NotificationDetails(android: android),
+    );
   }
 }
