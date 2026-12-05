@@ -44,16 +44,33 @@ object TracerouteEngine {
                     continue
                 }
                 nRead++
-                val ihl = (buf[0].toInt() and 0x0F) * 4
-                if (n < ihl + 8 || (buf[9].toInt() and 0xFF) != 1) continue
-                val type = buf[ihl].toInt()
-                val code = buf[ihl + 1].toInt()
+                // Algunos TUN entregan PI de 4 bytes (flags+proto) delante.
+                var off = 0
+                if ((buf[0].toInt() and 0xF0) != 0x40) {
+                    if (n >= 24 && (buf[4].toInt() and 0xF0) == 0x40) {
+                        off = 4
+                    } else {
+                        AtlasLog.i("pkt descartado (no IPv4) n=$n head=" +
+                            (0 until minOf(n, 16)).joinToString(" ") { "%02x".format(buf[it].toInt() and 0xFF) })
+                        continue
+                    }
+                }
+                val ihl = (buf[off].toInt() and 0x0F) * 4
+                if (n < off + ihl + 8 || (buf[off + 9].toInt() and 0xFF) != 1) {
+                    AtlasLog.i("pkt descartado (proto=" + (if (n > off + 9) (buf[off + 9].toInt() and 0xFF) else -1) +
+                        " ihl=$ihl off=$off n=$n) src=%d.%d.%d.%d".format(
+                        buf[off + 12].toInt() and 0xFF, buf[off + 13].toInt() and 0xFF,
+                        buf[off + 14].toInt() and 0xFF, buf[off + 15].toInt() and 0xFF))
+                    continue
+                }
+                val type = buf[off + ihl].toInt()
+                val code = buf[off + ihl + 1].toInt()
                 val srcIp = "%d.%d.%d.%d".format(
-                    buf[12].toInt() and 0xFF, buf[13].toInt() and 0xFF,
-                    buf[14].toInt() and 0xFF, buf[15].toInt() and 0xFF)
+                    buf[off + 12].toInt() and 0xFF, buf[off + 13].toInt() and 0xFF,
+                    buf[off + 14].toInt() and 0xFF, buf[off + 15].toInt() and 0xFF)
                 var dport = -1
                 if (type == 11 || type == 3) {
-                    val e = ihl + 8
+                    val e = off + ihl + 8
                     if (n >= e + 24) {
                         val eIhl = (buf[e].toInt() and 0x0F) * 4
                         val u = e + eIhl
@@ -63,7 +80,7 @@ object TracerouteEngine {
                     }
                 }
                 queue.offer(Reply(dport, srcIp, type, code))
-                AtlasLog.i("icmp <- src=$srcIp type=$type code=$code dport=$dport (total leidos=$nRead)")
+                AtlasLog.i("icmp <- src=$srcIp type=$type code=$code dport=$dport off=$off (leidos=$nRead)")
             }
             AtlasLog.i("reader termino (leidos=$nRead)")
         }
@@ -116,7 +133,7 @@ object TracerouteEngine {
             o.put("hop", ttl)
             o.put("ip", ip)
             o.put("ms", JSONObject.NULL)
-            o.put("ptr", ptrs[ip]?.let { JSONObject(it) } ?: JSONObject.NULL)
+            o.put("ptr", if (ip == null) JSONObject.NULL else (ptrs[ip]?.let { JSONObject(it) } ?: JSONObject.NULL))
             arr.put(o)
         }
         AtlasLog.i("engine fin, ${arr.length()} objetos")
