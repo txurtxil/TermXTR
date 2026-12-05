@@ -6,10 +6,11 @@ import android.net.VpnService
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import java.io.IOException
+import java.lang.reflect.InvocationTargetException
 import java.net.InetAddress
 
-// v2.45.3 Atlas - logging completo (tag XTRATLAS) para diagnosticar donde
-// se para la traza. Misma logica que v2.45.1/2.
+// v2.45.5 Atlas - logging de la causa REAL (unwrapper de
+// InvocationTargetException) y paso a paso del Builder.
 
 class AtlasVpnService : VpnService() {
 
@@ -20,7 +21,6 @@ class AtlasVpnService : VpnService() {
         const val EXTRA_REQID = "reqId"
         const val TUN_IP = "10.45.45.1"
         const val DONE = "termxtr.atlas.TRACE_DONE"
-        const val TAG = "XTRATLAS"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -48,8 +48,9 @@ class AtlasVpnService : VpnService() {
                     try { tun.close() } catch (_: Exception) {}
                 }
             } catch (e: Throwable) {
-                err = e.message ?: e.toString()
-                AtlasLog.e("ERROR: $err", e)
+                val c = if (e is InvocationTargetException) (e.cause ?: e) else e
+                err = "${c.javaClass.simpleName}: ${c.message ?: c.toString()}"
+                AtlasLog.e("ERROR: $err", c)
             }
             val bi = Intent(DONE).putExtra("reqId", reqId)
             if (err != null) bi.putExtra("error", err) else bi.putExtra("hopsJson", json)
@@ -63,7 +64,7 @@ class AtlasVpnService : VpnService() {
     @Throws(Exception::class)
     private fun establishTun(tunIp: String, targetAddr: String): ParcelFileDescriptor {
         val cls = Class.forName("android.net.VpnService\$Builder")
-        AtlasLog.i("Builder class: ${cls.name} ctors=${cls.declaredConstructors.joinToString { it.toString() }}")
+        AtlasLog.i("Builder ctors=" + cls.declaredConstructors.joinToString { it.toString() })
         val b = try {
             cls.getConstructor(VpnService::class.java).newInstance(this).also {
                 AtlasLog.i("ctor usado: (VpnService)")
@@ -72,11 +73,20 @@ class AtlasVpnService : VpnService() {
             AtlasLog.i("ctor (VpnService) no existe, pruebo (Context)")
             cls.getConstructor(Context::class.java).newInstance(this)
         }
-        cls.getMethod("setSession", String::class.java).invoke(b, "TermXTR Atlas")
-        cls.getMethod("addAddress", String::class.java, Int::class.java).invoke(b, tunIp, 32)
-        cls.getMethod("addRoute", String::class.java, Int::class.java).invoke(b, targetAddr, 32)
-        val pfd = cls.getMethod("establish").invoke(b) as ParcelFileDescriptor?
-        AtlasLog.i("establish() -> ${if (pfd == null) "NULL" else "ok fd=" + pfd.fd}")
-        return pfd ?: throw IOException("VPN no establecida (sin consentimiento?)")
+        try {
+            cls.getMethod("setSession", String::class.java).invoke(b, "TermXTR Atlas")
+            AtlasLog.i("setSession ok")
+            cls.getMethod("addAddress", String::class.java, Int::class.java).invoke(b, tunIp, 32)
+            AtlasLog.i("addAddress $tunIp/32 ok")
+            cls.getMethod("addRoute", String::class.java, Int::class.java).invoke(b, targetAddr, 32)
+            AtlasLog.i("addRoute $targetAddr/32 ok")
+            val pfd = cls.getMethod("establish").invoke(b) as ParcelFileDescriptor?
+            AtlasLog.i("establish() -> ${if (pfd == null) "NULL" else "ok fd=" + pfd.fd}")
+            return pfd ?: throw IOException("establish devolvio null (consentimiento no concedido?)")
+        } catch (e: InvocationTargetException) {
+            val c = e.cause ?: e
+            AtlasLog.e("invoke fallo: ${c.javaClass.name}: ${c.message}", c)
+            throw IOException("${c.javaClass.simpleName}: ${c.message}")
+        }
     }
 }
