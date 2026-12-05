@@ -30,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
         private val atlasReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, i: Intent) {
                 val id = i.getIntExtra("reqId", -1)
+                android.util.Log.i("XTRATLAS", "receiver reqId=$id")
                 val r = pendingTraces.remove(id) ?: return
                 val err = i.getStringExtra("error")
                 if (err != null) { r.error("TRACE_ERROR", err, null); return }

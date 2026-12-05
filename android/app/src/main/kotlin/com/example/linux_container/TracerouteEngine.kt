@@ -2,16 +2,20 @@ package com.example.linux_container
 
 import android.os.ParcelFileDescriptor
 import android.system.Os
+import android.util.Log
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-// v2.45.1 Atlas - motor de traceroute sobre el fd del TUN (sin root,
-// sin servidores). Hilos: este codigo corre en el AtlasVpnService.
+// v2.45.3 Atlas - engine con logging por fase (tag XTRATLAS).
 
 object TracerouteEngine {
+
+    private const val TAG = "XTRATLAS"
 
     private data class Reply(val dport: Int, val srcIp: String, val type: Int, val code: Int)
 
@@ -19,12 +23,15 @@ object TracerouteEngine {
               maxHops: Int, timeoutMs: Int): String {
         val fd = tun.fileDescriptor
         val sport = 40000 + (Math.random() * 20000).toInt()
+        Log.i(TAG, "engine start target=$target sport=$sport hops=$maxHops")
         val queue = LinkedBlockingQueue<Reply>()
         val reader = Thread {
             val buf = ByteArray(2048)
+            var nRead = 0
             while (true) {
                 val n: Int = try { Os.read(fd, buf, 0, buf.size) } catch (_: Throwable) { break }
                 if (n <= 0) break
+                nRead++
                 val ihl = (buf[0].toInt() and 0x0F) * 4
                 if (n < ihl + 8 || (buf[9].toInt() and 0xFF) != 1) continue
                 val type = buf[ihl].toInt()
@@ -44,19 +51,23 @@ object TracerouteEngine {
                     }
                 }
                 queue.offer(Reply(dport, srcIp, type, code))
+                Log.i(TAG, "icmp <- src=$srcIp type=$type code=$code dport=$dport (total leidos=$nRead)")
             }
+            Log.i(TAG, "reader termino (leidos=$nRead)")
         }
         reader.isDaemon = true
         reader.start()
 
-        val arr = JSONArray()
+        val hopIps = mutableListOf<Pair<Int, String?>>()
         var reached = false
         for (ttl in 1..maxHops) {
             val dport = 33434 + ttl
             val probe = buildUdpProbe(tunIp, target, ttl, sport, dport)
             val start = System.currentTimeMillis()
             var hopIp: String? = null
-            try { Os.write(fd, probe, 0, probe.size) } catch (_: Exception) {}
+            try { Os.write(fd, probe, 0, probe.size) } catch (e: Exception) {
+                Log.e(TAG, "hop $ttl Os.write fallo: ${e.message}")
+            }
             val deadline = start + timeoutMs
             while (true) {
                 val remaining = deadline - System.currentTimeMillis()
@@ -66,15 +77,37 @@ object TracerouteEngine {
                 if (r.type == 11) { hopIp = r.srcIp; break }
                 if (r.type == 3 && r.code == 3) { hopIp = target; reached = true; break }
             }
-            val ms = System.currentTimeMillis() - start
-            val o = JSONObject()
-            o.put("hop", ttl)
-            o.put("ip", hopIp)
-            o.put("ms", if (hopIp != null) ms else JSONObject.NULL)
-            o.put("ptr", hopIp?.let { reversePtr(it) } ?: JSONObject.NULL)
-            arr.put(o)
+            Log.i(TAG, "hop $ttl -> ${hopIp ?: "TIMEOUT"} (${System.currentTimeMillis() - start}ms)")
+            hopIps.add(ttl to hopIp)
             if (reached) break
         }
+        Log.i(TAG, "loop fin: ${hopIps.size} saltos, reached=$reached")
+
+        val ips = hopIps.mapNotNull { it.second }.distinct()
+        val ptrs = ConcurrentHashMap<String, String>()
+        val latch = CountDownLatch(ips.size)
+        Log.i(TAG, "ptr start ips=${ips.size}")
+        for (ip in ips) {
+            val t = Thread {
+                try { reversePtr(ip)?.let { ptrs[ip] = it } } catch (_: Throwable) {}
+                latch.countDown()
+            }
+            t.isDaemon = true
+            t.start()
+        }
+        latch.await(8, TimeUnit.SECONDS)
+        Log.i(TAG, "ptr fin: ${ptrs.size}/${ips.size}")
+
+        val arr = JSONArray()
+        for ((ttl, ip) in hopIps) {
+            val o = JSONObject()
+            o.put("hop", ttl)
+            o.put("ip", ip)
+            o.put("ms", JSONObject.NULL)
+            o.put("ptr", ptrs[ip]?.let { JSONObject(it) } ?: JSONObject.NULL)
+            arr.put(o)
+        }
+        Log.i(TAG, "engine fin, ${arr.length()} objetos")
         return arr.toString()
     }
 
