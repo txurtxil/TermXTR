@@ -27,8 +27,12 @@ class TraceService {
 
   static Future<List<TraceHop>> trace(String target,
       {int maxHops = 24, int timeoutMs = 2000}) async {
-    final raw = await _ch.invokeMethod<List<dynamic>>('traceRoute',
-        {'target': target, 'maxHops': maxHops, 'timeoutMs': timeoutMs});
+    final raw = await _ch
+        .invokeMethod<List<dynamic>>('traceRoute',
+            {'target': target, 'maxHops': maxHops, 'timeoutMs': timeoutMs})
+        .timeout(const Duration(seconds: 120),
+            onTimeout: () => throw StateError(
+                'La traza excedio 120s (red lenta o ICMP filtrado). Intentalo de nuevo.'));
     if (raw == null) throw StateError('Sin respuesta del canal nativo');
     return raw.map((e) {
       final m = Map<String, dynamic>.from(e as Map);
