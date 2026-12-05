@@ -1,6 +1,9 @@
 package com.example.linux_container
 
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -19,6 +22,33 @@ class MainActivity : FlutterFragmentActivity() {
     private val ATLAS_CH     = "xtr/atlas"
     private var pendingAtlasResult: MethodChannel.Result? = null
     private val REQ_VPN = 4501
+
+    companion object {
+        private val pendingTraces = mutableMapOf<Int, MethodChannel.Result>()
+        private var traceSeq = 0
+        private var atlasReceiverRegistered = false
+        private val atlasReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, i: Intent) {
+                val id = i.getIntExtra("reqId", -1)
+                val r = pendingTraces.remove(id) ?: return
+                val err = i.getStringExtra("error")
+                if (err != null) { r.error("TRACE_ERROR", err, null); return }
+                val hopsJson = i.getStringExtra("hopsJson") ?: "[]"
+                val list = mutableListOf<Map<String, Any?>>()
+                val arr = org.json.JSONArray(hopsJson)
+                for (k in 0 until arr.length()) {
+                    val o = arr.getJSONObject(k)
+                    list.add(mapOf(
+                        "hop" to o.getInt("hop"),
+                        "ip" to (if (o.isNull("ip")) null else o.getString("ip")),
+                        "ms" to (if (o.isNull("ms")) null else o.getInt("ms")),
+                        "ptr" to (if (o.isNull("ptr")) null else o.getString("ptr"))
+                    ))
+                }
+                r.success(list)
+            }
+        }
+    }
 
     // Accion pendiente procedente del widget de escritorio (click en una
     // fila SSH/SFTP). Se guarda aqui y Flutter la recoge con
@@ -101,17 +131,24 @@ class MainActivity : FlutterFragmentActivity() {
                     val target = call.argument<String>("target") ?: "1.1.1.1"
                     val maxHops = call.argument<Int>("maxHops") ?: 24
                     val timeoutMs = call.argument<Int>("timeoutMs") ?: 2000
-                    Thread {
-                        try {
-                            val hops = TracerouteVpn(this).trace(target, maxHops, timeoutMs)
-                            runOnUiThread { result.success(hops) }
-                        } catch (e: Exception) {
-                            runOnUiThread { result.error("TRACE_ERROR", e.message, null) }
-                        }
-                    }.start()
+                    // Atlas: la traza la ejecuta AtlasVpnService (Builder(this)
+                    // valido con stub API 37 (VpnService) y runtimes viejos).
+                    val id = ++traceSeq
+                    pendingTraces[id] = result
+                    val si = Intent(this, AtlasVpnService::class.java)
+                    si.putExtra(AtlasVpnService.EXTRA_TARGET, target)
+                    si.putExtra(AtlasVpnService.EXTRA_MAXHOPS, maxHops)
+                    si.putExtra(AtlasVpnService.EXTRA_TIMEOUT, timeoutMs)
+                    si.putExtra(AtlasVpnService.EXTRA_REQID, id)
+                    startService(si)
                 }
                 else -> result.notImplemented()
             }
+        }
+        if (!atlasReceiverRegistered) {
+            registerReceiver(atlasReceiver,
+                IntentFilter(AtlasVpnService.DONE), Context.RECEIVER_NOT_EXPORTED)
+            atlasReceiverRegistered = true
         }
     }
 
