@@ -1,0 +1,139 @@
+// lib/src/atlas/trace_service.dart
+// v2.45.0 Atlas - traceroute por VpnService local (sin root, sin
+// servidores) + geolocalizacion por batch sin clave (ip-api.com) con
+// cache local. Los saltos privados se marcan LAN y no se consultan.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import '../storage/app_paths.dart';
+import 'trace_models.dart';
+
+class TraceService {
+  static const _ch = MethodChannel('xtr/atlas');
+
+  // Consentimiento del dialogo VPN (el sistema lo recuerda tras aceptar).
+  static Future<bool> ensureVpnConsent() async {
+    try {
+      final ok = await _ch.invokeMethod<bool>('prepareVpn');
+      return ok ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  static Future<List<TraceHop>> trace(String target,
+      {int maxHops = 24, int timeoutMs = 2000}) async {
+    final raw = await _ch.invokeMethod<List<dynamic>>('traceRoute',
+        {'target': target, 'maxHops': maxHops, 'timeoutMs': timeoutMs});
+    if (raw == null) throw StateError('Sin respuesta del canal nativo');
+    return raw.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return TraceHop(
+        hop: (m['hop'] ?? 0) as int,
+        ip: m['ip'] as String?,
+        ms: (m['ms'] as num?)?.toInt(),
+        ptr: m['ptr'] as String?,
+      );
+    }).toList();
+  }
+
+  static bool _isPrivate(String ip) {
+    if (ip.startsWith('10.') ||
+        ip.startsWith('192.168.') ||
+        ip.startsWith('169.254.') ||
+        ip.startsWith('100.')) {
+      return true; // 100.0.0.0/10 = CGNAT
+    }
+    final parts = ip.split('.');
+    if (parts.length == 4 && parts[0] == '172') {
+      final s = int.tryParse(parts[1]) ?? 0;
+      if (s >= 16 && s <= 31) return true;
+    }
+    return false;
+  }
+
+  static Future<void> geocode(List<TraceHop> hops) async {
+    for (final h in hops) {
+      if (h.ip != null && _isPrivate(h.ip!)) h.isLan = true;
+    }
+    final toQuery = hops
+        .where((h) => h.ip != null && !h.isLan)
+        .map((h) => h.ip!)
+        .toSet()
+        .toList();
+    if (toQuery.isEmpty) return;
+    Map<String, dynamic> cache = {};
+    try {
+      final f = File('${AppPaths.base}/atlas_geo_cache.json');
+      if (await f.exists()) {
+        cache = Map<String, dynamic>.from(jsonDecode(await f.readAsString()));
+      }
+    } catch (_) {}
+    final missing = toQuery.where((ip) => cache[ip] == null).toList();
+    if (missing.isNotEmpty) {
+      try {
+        final res = await http.post(
+          Uri.parse('http://ip-api.com/batch'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(missing
+              .map((q) => {
+                    'query': q,
+                    'fields': 'status,country,city,lat,lon,isp,as,query',
+                  })
+              .toList()),
+        ).timeout(const Duration(seconds: 15));
+        if (res.statusCode == 200) {
+          final list = jsonDecode(res.body) as List;
+          for (final e in list) {
+            if (e is Map && e['status'] == 'success') {
+              cache[(e['query'] ?? '').toString()] = e;
+            }
+          }
+          try {
+            await File('${AppPaths.base}/atlas_geo_cache.json')
+                .writeAsString(jsonEncode(cache), flush: true);
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+    for (final h in hops) {
+      if (h.ip == null || h.isLan) continue;
+      final g = cache[h.ip!];
+      if (g is Map) {
+        h.country = (g['country'] ?? '') as String;
+        h.city = (g['city'] ?? '') as String;
+        h.isp = (g['isp'] ?? '') as String;
+        h.as = (g['as'] ?? '') as String;
+        h.lat = (g['lat'] as num?)?.toDouble();
+        h.lon = (g['lon'] as num?)?.toDouble();
+      }
+    }
+  }
+
+  static File get _histFile => File('${AppPaths.base}/atlas_traces.json');
+
+  static Future<List<Trace>> loadHistory() async {
+    try {
+      if (!await _histFile.exists()) return [];
+      final list = jsonDecode(await _histFile.readAsString()) as List;
+      return list.map(Trace.fromJson).whereType<Trace>().toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveTrace(Trace t) async {
+    try {
+      final all = await loadHistory();
+      all.insert(0, t);
+      final keep = all.take(50).toList();
+      await _histFile.writeAsString(
+          jsonEncode(keep.map((e) => e.toJson()).toList()),
+          flush: true);
+    } catch (_) {}
+  }
+}

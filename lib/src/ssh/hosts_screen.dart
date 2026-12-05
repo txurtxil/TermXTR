@@ -20,6 +20,7 @@ import '../ui/about_screen.dart';
 import '../monitor/map_screen.dart';
 import 'identity_service.dart';
 import 'snippets_screen.dart';
+import '../atlas/atlas_screen.dart';
 import 'ssh_server_screen.dart';
 import 'tunnels_screen.dart';
 import 'known_hosts_screen.dart';
@@ -379,6 +380,9 @@ class _HostsScreenState extends State<HostsScreen> {
               if (val == 'snippets') {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const SnippetsScreen()));
               }
+              if (val == 'atlas') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen()));
+              }
               if (val == 'identity') {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const IdentityScreen()));
               }
@@ -413,7 +417,8 @@ class _HostsScreenState extends State<HostsScreen> {
               const PopupMenuItem(value: 'passwd', child: ListTile(dense: true, leading: Icon(Icons.key, color: AppColors.textLo), title: Text('Cambiar contraseña', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'router', child: ListTile(dense: true, leading: Icon(Icons.router, color: AppColors.textLo), title: Text('Router · comandos LAN', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'multiexec', child: ListTile(dense: true, leading: Icon(Icons.playlist_play, color: AppColors.textLo), title: Text('Ejecutar comando en varios hosts', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'snippets', child: ListTile(dense: true, leading: Icon(Icons.electric_bolt, color: AppColors.textLo), title: Text('Snippets de comandos', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'atlas', child: Text('Atlas - ruta WAN')),
+              PopupMenuItem(value: 'snippets', child: ListTile(dense: true, leading: Icon(Icons.electric_bolt, color: AppColors.textLo), title: Text('Snippets de comandos', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'identity', child: ListTile(dense: true, leading: Icon(Icons.vpn_key, color: AppColors.textLo), title: Text('Identidad SSH (claves sin password)', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'sshserver', child: ListTile(dense: true, leading: Icon(Icons.dns, color: AppColors.accent), title: Text('Servidor SSH (esta app)', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuDivider(),

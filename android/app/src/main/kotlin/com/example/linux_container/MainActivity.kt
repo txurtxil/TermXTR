@@ -2,6 +2,7 @@ package com.example.linux_container
 
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -15,6 +16,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val WIDGET_CH    = "xtr/widget"
     private val KEEPALIVE_CH = "xtr/keepalive"
+    private val ATLAS_CH     = "xtr/atlas"
+    private var pendingAtlasResult: MethodChannel.Result? = null
+    private val REQ_VPN = 4501
 
     // Accion pendiente procedente del widget de escritorio (click en una
     // fila SSH/SFTP). Se guarda aqui y Flutter la recoge con
@@ -81,6 +85,34 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // Atlas: traceroute sin root via VpnService local
+        MethodChannel(messenger, ATLAS_CH).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "prepareVpn" -> {
+                    val i = VpnService.prepare(this)
+                    if (i == null) result.success(true)
+                    else {
+                        pendingAtlasResult = result
+                        startActivityForResult(i, REQ_VPN)
+                    }
+                }
+                "traceRoute" -> {
+                    val target = call.argument<String>("target") ?: "1.1.1.1"
+                    val maxHops = call.argument<Int>("maxHops") ?: 24
+                    val timeoutMs = call.argument<Int>("timeoutMs") ?: 2000
+                    Thread {
+                        try {
+                            val hops = TracerouteVpn(this).trace(target, maxHops, timeoutMs)
+                            runOnUiThread { result.success(hops) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("TRACE_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     // ── Widget: captura del intent con extras xtr_widget_* ────
@@ -100,6 +132,14 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleWidgetIntent(intent)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN) {
+            pendingAtlasResult?.success(resultCode == RESULT_OK)
+            pendingAtlasResult = null
+        }
     }
 
     // ── onCreate: dialogo de primer arranque ──────────────────
