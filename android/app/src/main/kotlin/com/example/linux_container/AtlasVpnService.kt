@@ -106,8 +106,12 @@ class AtlasVpnService : VpnService() {
             AtlasLog.i("setSession ok")
             cls.getMethod("addAddress", String::class.java, Int::class.java).invoke(b, tunIp, 32)
             AtlasLog.i("addAddress $tunIp/32 ok")
-            cls.getMethod("addRoute", String::class.java, Int::class.java).invoke(b, targetAddr, 32)
-            AtlasLog.i("addRoute $targetAddr/32 ok")
+            // NO enrutar el DESTINO por el TUN: el paquete escrito en el TUN
+            // volveria a entrar por el TUN (bucle) en vez de salir por el
+            // WiFi. Ruta dummy TEST-NET 192.0.2.1/32 para que la interfaz
+            // tenga al menos una ruta.
+            cls.getMethod("addRoute", String::class.java, Int::class.java).invoke(b, "192.0.2.1", 32)
+            AtlasLog.i("addRoute dummy 192.0.2.1/32 ok (target NO enrutado al TUN)")
             val pfd = cls.getMethod("establish").invoke(b) as ParcelFileDescriptor?
             AtlasLog.i("establish() -> ${if (pfd == null) "NULL" else "ok fd=" + pfd.fd}")
             return pfd ?: throw IOException("establish devolvio null (consentimiento no concedido?)")
