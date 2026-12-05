@@ -26,13 +26,17 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private val pendingTraces = mutableMapOf<Int, MethodChannel.Result>()
         private var traceSeq = 0
+        private val traceResults = mutableMapOf<Int, String>()
+        private val traceErrors = mutableMapOf<Int, String>()
         private var atlasReceiverRegistered = false
         private val atlasReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, i: Intent) {
                 val id = i.getIntExtra("reqId", -1)
                 android.util.Log.i("XTRATLAS", "receiver reqId=$id")
-                val r = pendingTraces.remove(id) ?: return
                 val err = i.getStringExtra("error")
+                val hopsJson0 = i.getStringExtra("hopsJson") ?: "[]"
+                if (err != null) traceErrors[id] = err else traceResults[id] = hopsJson0
+                val r = pendingTraces.remove(id) ?: return
                 if (err != null) { r.error("TRACE_ERROR", err, null); return }
                 val hopsJson = i.getStringExtra("hopsJson") ?: "[]"
                 val list = mutableListOf<Map<String, Any?>>()
@@ -135,8 +139,6 @@ class MainActivity : FlutterFragmentActivity() {
                     val target = call.argument<String>("target") ?: "1.1.1.1"
                     val maxHops = call.argument<Int>("maxHops") ?: 24
                     val timeoutMs = call.argument<Int>("timeoutMs") ?: 2000
-                    // Atlas: la traza la ejecuta AtlasVpnService (Builder(this)
-                    // valido con stub API 37 (VpnService) y runtimes viejos).
                     val id = ++traceSeq
                     pendingTraces[id] = result
                     val si = Intent(this, AtlasVpnService::class.java)
@@ -145,12 +147,23 @@ class MainActivity : FlutterFragmentActivity() {
                     si.putExtra(AtlasVpnService.EXTRA_TIMEOUT, timeoutMs)
                     si.putExtra(AtlasVpnService.EXTRA_REQID, id)
                     startService(si)
+                    result.success(id)
+                }
+                "pollTrace" -> {
+                    val pid = call.argument<Int>("reqId") ?: -1
+                    val perr = traceErrors.remove(pid)
+                    val pjson = traceResults.remove(pid)
+                    when {
+                        perr != null -> result.success("ERROR: $perr")
+                        pjson != null -> result.success(pjson)
+                        else -> result.success(null)
+                    }
                 }
                 else -> result.notImplemented()
             }
         }
         if (!atlasReceiverRegistered) {
-            registerReceiver(atlasReceiver,
+            applicationContext.registerReceiver(atlasReceiver,
                 IntentFilter(AtlasVpnService.DONE), Context.RECEIVER_NOT_EXPORTED)
             atlasReceiverRegistered = true
         }

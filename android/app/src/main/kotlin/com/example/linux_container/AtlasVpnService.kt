@@ -39,10 +39,12 @@ class AtlasVpnService : VpnService() {
                 val targetAddr = InetAddress.getByName(target).hostAddress
                     ?: throw Exception("DNS fallo para $target")
                 AtlasLog.i("DNS ok -> $targetAddr")
-                val tun = establishTun(TUN_IP, targetAddr)
+                val tunIp = deriveTunIp()
+                AtlasLog.i("tunIp=$tunIp (fallback=${TUN_IP})")
+                val tun = establishTun(tunIp, targetAddr)
                 AtlasLog.i("TUN establecido fd=${tun.fd} en ${System.currentTimeMillis() - t0}ms")
                 try {
-                    json = TracerouteEngine.trace(tun, TUN_IP, targetAddr, maxHops, timeoutMs)
+                    json = TracerouteEngine.trace(tun, tunIp, targetAddr, maxHops, timeoutMs)
                     AtlasLog.i("engine devolvio JSON en ${System.currentTimeMillis() - t0}ms")
                 } finally {
                     try { tun.close() } catch (_: Exception) {}
@@ -59,6 +61,32 @@ class AtlasVpnService : VpnService() {
             stopSelf(startId)
         }.start()
         return START_NOT_STICKY
+    }
+
+    // Plan E: IP del TUN en la SUBRED LAN del telefono para que el
+    // router no filtre las sondas por IP "externa" y las respuestas
+    // vuelvan por ARP. Fallback: TUN_IP (10.45.45.1).
+    private fun deriveTunIp(): String {
+        return try {
+            val enums = java.net.NetworkInterface.getNetworkInterfaces()
+            while (enums.hasMoreElements()) {
+                val ni = enums.nextElement()
+                if (ni.isLoopback || !ni.isUp) continue
+                for (ia in ni.interfaceAddresses) {
+                    val ad = ia.address
+                    if (ad !is java.net.Inet4Address || ad.isLoopbackAddress) continue
+                    val a = ad.hostAddress ?: continue
+                    val lan = a.startsWith("192.168.") || a.startsWith("10.") ||
+                        (a.startsWith("172.") && a.split(".")[1].toIntOrNull()?.let { it in 16..31 } == true)
+                    if (!lan) continue
+                    val parts = a.split(".")
+                    var last = (parts[3].toInt() + 137) % 250 + 2
+                    if (last == parts[3].toInt()) last = (last + 50) % 250 + 2
+                    return "${parts[0]}.${parts[1]}.${parts[2]}.$last"
+                }
+            }
+            TUN_IP
+        } catch (_: Exception) { TUN_IP }
     }
 
     @Throws(Exception::class)
