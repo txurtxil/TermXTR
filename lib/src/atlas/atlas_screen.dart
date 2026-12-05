@@ -88,6 +88,11 @@ class _AtlasScreenState extends State<AtlasScreen> {
       appBar: AppBar(
         title: const Text('Atlas — ruta WAN'),
         actions: [
+          IconButton(
+            tooltip: 'Log de diagnóstico',
+            icon: const Icon(Icons.bug_report),
+            onPressed: () => unawaited(_showLog()),
+          ),
           if (_history.isNotEmpty)
             IconButton(
               tooltip: 'Historial',
@@ -250,6 +255,26 @@ class _AtlasScreenState extends State<AtlasScreen> {
           Text('Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
           if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
         ]),
+      ),
+    );
+  }
+
+  Future<void> _showLog() async {
+    final log = await TraceService.getLog();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Log Atlas (XTRATLAS)'),
+        content: SingleChildScrollView(
+          child: SelectableText(log, style: const TextStyle(fontSize: 11)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
+        ],
       ),
     );
   }

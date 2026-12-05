@@ -2,7 +2,6 @@ package com.example.linux_container
 
 import android.os.ParcelFileDescriptor
 import android.system.Os
-import android.util.Log
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -23,7 +22,7 @@ object TracerouteEngine {
               maxHops: Int, timeoutMs: Int): String {
         val fd = tun.fileDescriptor
         val sport = 40000 + (Math.random() * 20000).toInt()
-        Log.i(TAG, "engine start target=$target sport=$sport hops=$maxHops")
+        AtlasLog.i("engine start target=$target sport=$sport hops=$maxHops")
         val queue = LinkedBlockingQueue<Reply>()
         val reader = Thread {
             val buf = ByteArray(2048)
@@ -51,9 +50,9 @@ object TracerouteEngine {
                     }
                 }
                 queue.offer(Reply(dport, srcIp, type, code))
-                Log.i(TAG, "icmp <- src=$srcIp type=$type code=$code dport=$dport (total leidos=$nRead)")
+                AtlasLog.i("icmp <- src=$srcIp type=$type code=$code dport=$dport (total leidos=$nRead)")
             }
-            Log.i(TAG, "reader termino (leidos=$nRead)")
+            AtlasLog.i("reader termino (leidos=$nRead)")
         }
         reader.isDaemon = true
         reader.start()
@@ -66,7 +65,7 @@ object TracerouteEngine {
             val start = System.currentTimeMillis()
             var hopIp: String? = null
             try { Os.write(fd, probe, 0, probe.size) } catch (e: Exception) {
-                Log.e(TAG, "hop $ttl Os.write fallo: ${e.message}")
+                AtlasLog.e("hop $ttl Os.write fallo: ${e.message}")
             }
             val deadline = start + timeoutMs
             while (true) {
@@ -77,16 +76,16 @@ object TracerouteEngine {
                 if (r.type == 11) { hopIp = r.srcIp; break }
                 if (r.type == 3 && r.code == 3) { hopIp = target; reached = true; break }
             }
-            Log.i(TAG, "hop $ttl -> ${hopIp ?: "TIMEOUT"} (${System.currentTimeMillis() - start}ms)")
+            AtlasLog.i("hop $ttl -> ${hopIp ?: "TIMEOUT"} (${System.currentTimeMillis() - start}ms)")
             hopIps.add(ttl to hopIp)
             if (reached) break
         }
-        Log.i(TAG, "loop fin: ${hopIps.size} saltos, reached=$reached")
+        AtlasLog.i("loop fin: ${hopIps.size} saltos, reached=$reached")
 
         val ips = hopIps.mapNotNull { it.second }.distinct()
         val ptrs = ConcurrentHashMap<String, String>()
         val latch = CountDownLatch(ips.size)
-        Log.i(TAG, "ptr start ips=${ips.size}")
+        AtlasLog.i("ptr start ips=${ips.size}")
         for (ip in ips) {
             val t = Thread {
                 try { reversePtr(ip)?.let { ptrs[ip] = it } } catch (_: Throwable) {}
@@ -96,7 +95,7 @@ object TracerouteEngine {
             t.start()
         }
         latch.await(8, TimeUnit.SECONDS)
-        Log.i(TAG, "ptr fin: ${ptrs.size}/${ips.size}")
+        AtlasLog.i("ptr fin: ${ptrs.size}/${ips.size}")
 
         val arr = JSONArray()
         for ((ttl, ip) in hopIps) {
@@ -107,7 +106,7 @@ object TracerouteEngine {
             o.put("ptr", ptrs[ip]?.let { JSONObject(it) } ?: JSONObject.NULL)
             arr.put(o)
         }
-        Log.i(TAG, "engine fin, ${arr.length()} objetos")
+        AtlasLog.i("engine fin, ${arr.length()} objetos")
         return arr.toString()
     }
 

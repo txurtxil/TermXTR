@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
-import android.util.Log
 import java.io.IOException
 import java.net.InetAddress
 
@@ -31,7 +30,7 @@ class AtlasVpnService : VpnService() {
         val maxHops = intent?.getIntExtra(EXTRA_MAXHOPS, 24) ?: 24
         val timeoutMs = intent?.getIntExtra(EXTRA_TIMEOUT, 2000) ?: 2000
         val reqId = intent?.getIntExtra(EXTRA_REQID, -1) ?: -1
-        Log.i(TAG, "onStartCommand target=$target hops=$maxHops timeout=$timeoutMs reqId=$reqId")
+        AtlasLog.i("onStartCommand target=$target hops=$maxHops timeout=$timeoutMs reqId=$reqId")
         Thread {
             var err: String? = null
             var json = "[]"
@@ -39,22 +38,22 @@ class AtlasVpnService : VpnService() {
             try {
                 val targetAddr = InetAddress.getByName(target).hostAddress
                     ?: throw Exception("DNS fallo para $target")
-                Log.i(TAG, "DNS ok -> $targetAddr")
+                AtlasLog.i("DNS ok -> $targetAddr")
                 val tun = establishTun(TUN_IP, targetAddr)
-                Log.i(TAG, "TUN establecido fd=${tun.fd} en ${System.currentTimeMillis() - t0}ms")
+                AtlasLog.i("TUN establecido fd=${tun.fd} en ${System.currentTimeMillis() - t0}ms")
                 try {
                     json = TracerouteEngine.trace(tun, TUN_IP, targetAddr, maxHops, timeoutMs)
-                    Log.i(TAG, "engine devolvio JSON en ${System.currentTimeMillis() - t0}ms")
+                    AtlasLog.i("engine devolvio JSON en ${System.currentTimeMillis() - t0}ms")
                 } finally {
                     try { tun.close() } catch (_: Exception) {}
                 }
             } catch (e: Throwable) {
                 err = e.message ?: e.toString()
-                Log.e(TAG, "ERROR: $err", e)
+                AtlasLog.e("ERROR: $err", e)
             }
             val bi = Intent(DONE).putExtra("reqId", reqId)
             if (err != null) bi.putExtra("error", err) else bi.putExtra("hopsJson", json)
-            Log.i(TAG, "broadcast DONE reqId=$reqId err=$err")
+            AtlasLog.i("broadcast DONE reqId=$reqId err=$err")
             sendBroadcast(bi)
             stopSelf(startId)
         }.start()
@@ -64,20 +63,20 @@ class AtlasVpnService : VpnService() {
     @Throws(Exception::class)
     private fun establishTun(tunIp: String, targetAddr: String): ParcelFileDescriptor {
         val cls = Class.forName("android.net.VpnService\$Builder")
-        Log.i(TAG, "Builder class: ${cls.name} ctors=${cls.declaredConstructors.joinToString { it.toString() }}")
+        AtlasLog.i("Builder class: ${cls.name} ctors=${cls.declaredConstructors.joinToString { it.toString() }}")
         val b = try {
             cls.getConstructor(VpnService::class.java).newInstance(this).also {
-                Log.i(TAG, "ctor usado: (VpnService)")
+                AtlasLog.i("ctor usado: (VpnService)")
             }
         } catch (e: NoSuchMethodException) {
-            Log.i(TAG, "ctor (VpnService) no existe, pruebo (Context)")
+            AtlasLog.i("ctor (VpnService) no existe, pruebo (Context)")
             cls.getConstructor(Context::class.java).newInstance(this)
         }
         cls.getMethod("setSession", String::class.java).invoke(b, "TermXTR Atlas")
         cls.getMethod("addAddress", String::class.java, Int::class.java).invoke(b, tunIp, 32)
         cls.getMethod("addRoute", String::class.java, Int::class.java).invoke(b, targetAddr, 32)
         val pfd = cls.getMethod("establish").invoke(b) as ParcelFileDescriptor?
-        Log.i(TAG, "establish() -> ${if (pfd == null) "NULL" else "ok fd=" + pfd.fd}")
+        AtlasLog.i("establish() -> ${if (pfd == null) "NULL" else "ok fd=" + pfd.fd}")
         return pfd ?: throw IOException("VPN no establecida (sin consentimiento?)")
     }
 }

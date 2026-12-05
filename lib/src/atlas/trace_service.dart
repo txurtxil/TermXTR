@@ -25,6 +25,15 @@ class TraceService {
     }
   }
 
+  // Diagnóstico: últimas líneas del log en anillo nativo.
+  static Future<String> getLog() async {
+    try {
+      return await _ch.invokeMethod<String>('getLog') ?? '(log vacío)';
+    } catch (e) {
+      return '(sin log: $e)';
+    }
+  }
+
   static Future<List<TraceHop>> trace(String target,
       {int maxHops = 24, int timeoutMs = 2000}) async {
     final raw = await _ch

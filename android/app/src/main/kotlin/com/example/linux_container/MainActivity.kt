@@ -128,6 +128,9 @@ class MainActivity : FlutterFragmentActivity() {
                         startActivityForResult(i, REQ_VPN)
                     }
                 }
+                "getLog" -> {
+                    result.success(AtlasLog.dump())
+                }
                 "traceRoute" -> {
                     val target = call.argument<String>("target") ?: "1.1.1.1"
                     val maxHops = call.argument<Int>("maxHops") ?: 24
