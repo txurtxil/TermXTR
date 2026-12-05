@@ -28,8 +28,21 @@ object TracerouteEngine {
             val buf = ByteArray(2048)
             var nRead = 0
             while (true) {
-                val n: Int = try { Os.read(fd, buf, 0, buf.size) } catch (_: Throwable) { break }
-                if (n <= 0) break
+                val n: Int = try {
+                    Os.read(fd, buf, 0, buf.size)
+                } catch (e: android.system.ErrnoException) {
+                    // fd no bloqueante: EAGAIN = sin datos todavia; SEGUIR leyendo.
+                    if (e.errno == android.system.OsConstants.EAGAIN) {
+                        try { Thread.sleep(1) } catch (_: InterruptedException) {}
+                        continue
+                    }
+                    break
+                } catch (_: Throwable) { break }
+                if (n < 0) break
+                if (n == 0) {
+                    try { Thread.sleep(1) } catch (_: InterruptedException) {}
+                    continue
+                }
                 nRead++
                 val ihl = (buf[0].toInt() and 0x0F) * 4
                 if (n < ihl + 8 || (buf[9].toInt() and 0xFF) != 1) continue
