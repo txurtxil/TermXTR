@@ -25,6 +25,14 @@ class TraceService {
     }
   }
 
+  // Barrido de la LAN local: equipos vivos + PTR + puertos.
+  static Future<List<Map<String, dynamic>>> scanLan(String base) async {
+    final raw = await _ch.invokeMethod<String>('scanLan', {'base': base});
+    if (raw == null || raw == '[]') return [];
+    final list = jsonDecode(raw) as List;
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   // Ficha técnica: puertos abiertos + banners (solo lectura).
   static Future<List<Map<String, dynamic>>> inspect(String ip) async {
     final raw = await _ch.invokeMethod<String>('inspectHop', {'ip': ip});

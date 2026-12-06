@@ -115,6 +115,11 @@ class _AtlasScreenState extends State<AtlasScreen> {
             icon: const Icon(Icons.bug_report),
             onPressed: () => unawaited(_showLog()),
           ),
+          IconButton(
+            tooltip: 'Escanear LAN',
+            icon: const Icon(Icons.wifi_tethering),
+            onPressed: _tracing ? null : () => unawaited(_scanLan()),
+          ),
           if (_hops.isNotEmpty)
             IconButton(
               tooltip: 'Copiar traza',
@@ -509,6 +514,72 @@ class _AtlasScreenState extends State<AtlasScreen> {
                   ClipboardData(text: 'Puertos ${h.ip}:\n$txt'));
             },
           ),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _scanLan() async {
+    // subred del telefono: del primer salto (router) o fallback
+    final base = _hops.isNotEmpty && _hops.first.ip != null
+        ? _hops.first.ip!.split('.').take(3).join('.')
+        : '192.168.10';
+    showDialog(
+      context: context,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 12),
+          Text('Escaneando la LAN…'),
+        ]),
+      ),
+    );
+    List<Map<String, dynamic>> res = [];
+    try {
+      res = await TraceService.scanLan(base);
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pop(context);
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('LAN $base.0/24'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final r in res)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.computer, size: 18),
+                  title: Text(
+                      r['ptr'].toString().isNotEmpty
+                          ? r['ptr'].toString()
+                          : r['ip'].toString()),
+                  subtitle: Text(
+                      '${r['ip']} · puertos ${(r['ports'] as List).join(", ")}'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    final h = TraceHop(
+                        hop: 0,
+                        ip: r['ip'].toString());
+                    unawaited(_inspectAndShow(h));
+                  },
+                ),
+              if (res.isEmpty)
+                const Text(
+                    'Nada encontrado. Si solo falta todo salvo el router: aislamiento de clientes (AP isolation) activo en el WiFi.'),
+            ],
+          ),
+        ),
+        actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cerrar')),

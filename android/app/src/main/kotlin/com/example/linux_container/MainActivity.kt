@@ -143,6 +143,17 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }.start()
                 }
+                "scanLan" -> {
+                    val base = call.argument<String>("base") ?: "192.168.10"
+                    Thread {
+                        try {
+                            val json = LanScanner.scan(base)
+                            runOnUiThread { result.success(json) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("SCAN_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }
