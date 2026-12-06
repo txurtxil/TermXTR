@@ -106,11 +106,21 @@ object HopInspector {
     }
 
     private fun sshBanner(s: Socket): String {
+        // Banner line a linea: los servidores SSH envian el identificador
+        // y en el mismo segmento el paquete binario KEX -> hay que parar
+        // en el primer salto de linea.
         return try {
             s.soTimeout = 1500
-            val buf = ByteArray(128)
-            val n = s.getInputStream().read(buf)
-            if (n > 0) "SSH: " + String(buf, 0, n).trim().take(60) else ""
+            val ins = s.getInputStream()
+            val sb = StringBuilder()
+            var n = 0
+            while (n < 128) {
+                val c = ins.read()
+                if (c < 0 || c == 10) break
+                if (c != 13) sb.append(c.toChar())
+                n++
+            }
+            if (sb.isNotEmpty()) "SSH: " + sb.toString().take(60) else ""
         } catch (_: Exception) {
             ""
         }
