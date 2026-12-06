@@ -4,38 +4,38 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// v2.57.0 Atlas Toolbox - Linux ARM embebido: busybox estatico en
-// assets/toolbox, extraido a filesDir a primer uso y ejecutado como
-// proceso propio (sin root). Diagnostico de red real: ip neigh,
-// ip route, ip addr.
+// v2.59.0 Atlas Toolbox - Linux ARM embebido v2: el binario viaja como
+// libbusybox.so en jniLibs (AGP lo instala en nativeLibraryDir, que SI
+// es ejecutable; files/ es noexec en Android moderno -> error=13).
+// extractNativeLibs=true ya esta en el manifest.
 
 object Toolbox {
     @Volatile
     private var ready = false
 
+    private fun bin(context: Context): File =
+        File(context.applicationInfo.nativeLibraryDir, "libbusybox.so")
+
     private fun ensure(context: Context): File? {
-        if (ready) return File(context.filesDir, "toolbox/busybox")
+        if (ready) return bin(context)
         return try {
-            val dir = File(context.filesDir, "toolbox")
-            dir.mkdirs()
-            val bin = File(dir, "busybox")
-            if (!bin.exists() || bin.length() < 100000) {
-                context.assets.open("toolbox/busybox").use { inp ->
-                    bin.outputStream().use { out -> inp.copyTo(out) }
-                }
+            val b = bin(context)
+            if (b.exists()) {
+                b.setExecutable(true)
+                ready = true
+                b
+            } else {
+                null
             }
-            bin.setExecutable(true)
-            ready = true
-            bin
         } catch (e: Exception) {
             null
         }
     }
 
     fun run(context: Context, cmd: String): String {
-        val bin = ensure(context) ?: return "ERR: toolbox no disponible"
+        val b = ensure(context) ?: return "ERR: libbusybox.so no instalado"
         return try {
-            val p = ProcessBuilder(bin.absolutePath, "sh", "-c", cmd)
+            val p = ProcessBuilder(b.absolutePath, "sh", "-c", cmd)
                 .redirectErrorStream(true)
                 .start()
             val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
