@@ -388,7 +388,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
                           '${st.count} muestras · media $avg · min ${st.minDbm} · max ${st.maxDbm} dBm'),
                       trailing: Text(
                         st.radius > 0
-                            ? '~${(st.radius * 3).round()}m?'
+                            ? '±\${st.radius.round()}m'
                             : 'sin GPS',
                         style: const TextStyle(fontSize: 11),
                       ),

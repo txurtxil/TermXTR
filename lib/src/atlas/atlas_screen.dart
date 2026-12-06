@@ -35,6 +35,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
   bool _routeChanged = false;
   bool _lanWarn = false;
   String _myIp = '';
+  int _view = 0; // 0 hub, 1 WAN
 
   @override
   void initState() {
@@ -123,7 +124,13 @@ class _AtlasScreenState extends State<AtlasScreen> {
     final pts = geo.map((h) => LatLng(h.lat!, h.lon!)).toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Atlas — ruta WAN'),
+        leading: _view == 1
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => _view = 0),
+              )
+            : null,
+        title: Text(_view == 0 ? 'Atlas' : 'Atlas — ruta WAN'),
         actions: [
           IconButton(
             tooltip: 'Log de diagnóstico',
@@ -157,7 +164,9 @@ class _AtlasScreenState extends State<AtlasScreen> {
             ),
         ],
       ),
-      body: Column(
+      body: _view == 0
+          ? _hubView()
+          : Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -561,6 +570,101 @@ class _AtlasScreenState extends State<AtlasScreen> {
         ],
       ),
     );
+  }
+
+  Widget _hubView() {
+    final tools = <(IconData, String, String, void Function())>[
+      (
+        Icons.route,
+        'Ruta WAN',
+        'Traceroute geolocalizado: por donde sale tu conexión',
+        () => setState(() => _view = 1)
+      ),
+      (
+        Icons.settings_ethernet,
+        'Inspector',
+        'Puertos, banners SSH/HTTP/TLS de cualquier IP',
+        () => unawaited(_inspectDialog())
+      ),
+      (
+        Icons.wifi_tethering,
+        'Escanear LAN',
+        'Equipos vivos del /24 · vendor OUI · nuevos',
+        () => unawaited(_scanLan())
+      ),
+      (
+        Icons.cell_tower,
+        'Antenas',
+        'Cobertura móvil: celdas, dBm, torres estimadas',
+        () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => const AntenasScreen()))
+      ),
+      (Icons.history, 'Historial', 'Trazas guardadas y cambios de ruta',
+          () => _showHistory()),
+      (Icons.bug_report, 'Diagnóstico', 'Log XTRATLAS en anillo',
+          () => unawaited(_showLog())),
+    ];
+    return GridView.count(
+      crossAxisCount: 2,
+      padding: const EdgeInsets.all(12),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 1.12,
+      children: [
+        for (final t in tools)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: t.$4,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(t.$1, size: 28),
+                    const Spacer(),
+                    Text(t.$2,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text(t.$3,
+                        style: const TextStyle(fontSize: 11),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _inspectDialog() async {
+    final ctrl = TextEditingController();
+    final ip = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Inspector de equipo'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+              labelText: 'IP o host', hintText: '192.168.10.1'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+              child: const Text('Analizar')),
+        ],
+      ),
+    );
+    if (ip == null || ip.isEmpty) return;
+    await _inspectAndShow(TraceHop(hop: 0, ip: ip));
   }
 
   Future<void> _scanLan() async {
