@@ -1,0 +1,60 @@
+package com.example.linux_container
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+
+// v2.76.0 consola Sistema - comandos nativos para vigilar. Via API, no dumpsys:
+// SELinux/OneUI oculta servicios del servicemanager a untrusted_app
+// (p.ej. 'battery' -> dumpsys falla con "Can't find service").
+object NativeInfo {
+    fun get(context: Context, kind: String): String = when (kind) {
+        "batt" -> batt(context)
+        "wifi" -> wifi(context)
+        "mem" -> mem(context)
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem)"
+    }
+
+    private fun batt(context: Context): String {
+        val i = context.registerReceiver(
+            null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        ) ?: return "batt: sin datos"
+        val lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val sc = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val pct = if (sc > 0) 100 * lvl / sc else -1
+        val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val v = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+        val t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999)
+        val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val hl = i.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)
+        val src = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+            BatteryManager.BATTERY_PLUGGED_AC -> "ac"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+            else -> "bateria"
+        }
+        return "bateria: %$pct\nfuente: $src\nvoltaje: ${v / 1000.0} V\ntemperatura: ${t / 10.0} C\nstatus: $st (1=cargando 2=descargando 4=llena)\nhealth: $hl (2=buena)"
+    }
+
+    private fun wifi(context: Context): String {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val ci = wm.connectionInfo
+        val ssid = ci?.ssid?.replace("\"", "") ?: "n/d"
+        val rssi = ci?.rssi ?: -999
+        val spd = ci?.linkSpeed ?: -1
+        val fq = if (android.os.Build.VERSION.SDK_INT >= 21) ci?.frequency ?: -1 else -1
+        return "ssid: $ssid\nrssi: $rssi dBm\nlink: $spd Mbps\nfreq: $fq MHz\nip: " + TracerouteEngine.myIp()
+    }
+
+    private fun mem(context: Context): String {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val total = mi.totalMem / 1048576
+        val avail = mi.availMem / 1048576
+        return "mem total: $total MB\nmem disponible: $avail MB\nlow memory: ${mi.lowMemory}"
+    }
+}

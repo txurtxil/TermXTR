@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'trace_service.dart';
 
@@ -28,7 +29,12 @@ class _LinuxScreenState extends State<LinuxScreen> {
     'cat /proc/meminfo',
     'cat /proc/cpuinfo',
     'getprop ro.build.version.security_patch',
-    'dumpsys battery',
+    'batt',
+    'wifi',
+    'mem',
+    'cat /proc/uptime',
+    'cat /proc/loadavg',
+    'cat /sys/class/thermal/thermal_zone*/temp',
     'ps -ef',
     'df',
     'getprop gsm.operator.alpha',
@@ -57,6 +63,22 @@ class _LinuxScreenState extends State<LinuxScreen> {
   Future<void> _run(String cmd) async {
     final c = cmd.trim();
     if (c.isEmpty || _busy) return;
+    if (c == 'batt' || c == 'wifi' || c == 'mem') {
+      setState(() {
+        _busy = true;
+        _print('\$ $c');
+      });
+      try {
+        const ch = MethodChannel('xtr/atlas');
+        final out = await ch.invokeMethod<String>('nativeInfo', {'kind': c}) ?? 'n/d';
+        setState(() => _print(out.trim()));
+      } catch (e) {
+        setState(() => _print('ERR: \$e'));
+      }
+      setState(() => _busy = false);
+      return;
+    }
+
     setState(() {
       _busy = true;
       _print('\$ $c');
