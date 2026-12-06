@@ -325,7 +325,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
                   if (serving['rsrp'] != null)
                     Text(
                         "RSRP ${serving['rsrp']} · RSRQ ${serving['rsrq']} · SINR ${serving['rssnr'] ?? serving['sinr']} · CQI ${serving['cqi'] ?? '-'} dB"),
-                  if ((serving['ta'] as int?) != null && (serving['ta'] as int) > 0)
+                  if ((serving['ta'] as int?) != null && (serving['ta'] as int) > 0 && (serving['ta'] as int) < 5000)
                     Text(
                         "Distancia estimada (TA): ~${((serving['ta'] as int) * 78)} m de la antena"),
                   if (_net.isNotEmpty)
@@ -420,7 +420,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
                       onTap: () => _cellDetail(st),
                       trailing: Text(
                         st.radius > 0
-                            ? '±\${st.radius.round()}m'
+                            ? '±${st.radius.round()}m'
                             : 'sin GPS',
                         style: const TextStyle(fontSize: 11),
                       ),

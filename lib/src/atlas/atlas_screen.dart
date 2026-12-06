@@ -18,7 +18,9 @@ import 'trace_models.dart';
 import 'trace_service.dart';
 
 class AtlasScreen extends StatefulWidget {
-  const AtlasScreen({super.key});
+  final int initialView;
+  final String? autoOpen;
+  const AtlasScreen({super.key, this.initialView = 0, this.autoOpen});
   @override
   State<AtlasScreen> createState() => _AtlasScreenState();
 }
@@ -42,6 +44,18 @@ class _AtlasScreenState extends State<AtlasScreen> {
   @override
   void initState() {
     super.initState();
+    _view = widget.initialView;
+    final auto = widget.autoOpen;
+    if (auto != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (auto == 'inspector') {
+          unawaited(_inspectDialog());
+        } else if (auto == 'scan') {
+          unawaited(_scanLan());
+        }
+      });
+    }
     unawaited(_load());
   }
 

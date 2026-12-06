@@ -30,7 +30,7 @@ object CellAudit {
                     is CellInfoLte -> {
                         o.put("type", "LTE")
                         o.put("ci", ci.cellIdentity.ci)
-                        o.put("tac", ci.cellIdentity.tac)
+                        putSane(o, "tac", ci.cellIdentity.tac)
                         o.put("pci", ci.cellIdentity.pci)
                         o.put("earfcn", ci.cellIdentity.earfcn)
                         o.put("mcc", ci.cellIdentity.mccString ?: "")
@@ -39,14 +39,14 @@ object CellAudit {
                         o.put("level", ci.cellSignalStrength.level)
                         if (Build.VERSION.SDK_INT >= 29) {
                             val ss = ci.cellSignalStrength
-                            o.put("rsrp", ss.rsrp)
-                            o.put("rsrq", ss.rsrq)
-                            o.put("rssnr", ss.rssnr)
-                            o.put("cqi", ss.cqi)
+                            putSane(o, "rsrp", ss.rsrp)
+                            putSane(o, "rsrq", ss.rsrq)
+                            putSane(o, "rssnr", ss.rssnr)
+                            putSane(o, "cqi", ss.cqi)
                         }
                         if (Build.VERSION.SDK_INT >= 30) {
-                            o.put("ta", ci.cellSignalStrength.timingAdvance)
-                            o.put("bw", ci.cellIdentity.bandwidth)
+                            putSane(o, "ta", ci.cellSignalStrength.timingAdvance)
+                            putSane(o, "bw", ci.cellIdentity.bandwidth)
                         }
                     }
                     is CellInfoWcdma -> {
@@ -75,7 +75,7 @@ object CellAudit {
                             o.put("type", "NR")
                             val id = ci.cellIdentity as CellIdentityNr
                             o.put("nci", id.nci)
-                            o.put("tac", id.tac)
+                            putSane(o, "tac", id.tac)
                             o.put("pci", id.pci)
                             o.put("nrarfcn", id.nrarfcn)
                             o.put("mcc", id.mccString ?: "")
@@ -84,9 +84,9 @@ object CellAudit {
                             o.put("level", ci.cellSignalStrength.level)
                             if (Build.VERSION.SDK_INT >= 29) {
                                 val ss = ci.cellSignalStrength as CellSignalStrengthNr
-                                o.put("rsrp", ss.csiRsrp)
-                                o.put("rsrq", ss.csiRsrq)
-                                o.put("sinr", ss.csiSinr)
+                                putSane(o, "rsrp", ss.csiRsrp)
+                                putSane(o, "rsrq", ss.csiRsrq)
+                                putSane(o, "sinr", ss.csiSinr)
                             }
                         }
                     }
@@ -195,4 +195,8 @@ object CellAudit {
         }
         return ""
     }
+}
+
+private fun putSane(o: JSONObject, key: String, v: Int) {
+    if (v != Int.MAX_VALUE) o.put(key, v)
 }

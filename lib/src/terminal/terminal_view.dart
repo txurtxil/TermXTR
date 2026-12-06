@@ -13,6 +13,8 @@ import 'package:xterm/xterm.dart';
 import '../storage/app_paths.dart';
 import 'terminal_keybar.dart';
 import 'terminal_aliases.dart';
+import '../atlas/atlas_screen.dart';
+import '../atlas/antenas_screen.dart';
 import 'terminal_session.dart';
 import 'keybar_config.dart';
 import 'keybar_settings_screen.dart';
@@ -685,8 +687,32 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
             icon: const Icon(Icons.dns_rounded),
             label: const Text('Conectar a un host'),
           ),
+          const SizedBox(height: 28),
+          const Text('HERRAMIENTAS', style: TextStyle(color: Colors.white24, fontSize: 11, fontFamily: 'monospace', letterSpacing: 2)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              _toolShortcut(Icons.cell_tower, 'Antenas', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AntenasScreen()))),
+              _toolShortcut(Icons.route, 'Ruta WAN', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(initialView: 1)))),
+              _toolShortcut(Icons.wifi_tethering, 'Escanear LAN', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(autoOpen: 'scan')))),
+              _toolShortcut(Icons.settings_ethernet, 'Inspector', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(autoOpen: 'inspector')))),
+            ],
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _toolShortcut(IconData icon, String label, VoidCallback onTap) {
+    return ActionChip(
+      avatar: Icon(icon, size: 18, color: Colors.tealAccent),
+      label: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+      backgroundColor: const Color(0xFF161618),
+      side: const BorderSide(color: Colors.white12),
+      onPressed: onTap,
     );
   }
 
