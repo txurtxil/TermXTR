@@ -17,7 +17,8 @@ class TraceHop {
   TraceHop(
       {required this.hop, this.ip, this.ms, this.ptr, this.isLan = false});
 
-  bool get hasCoords => lat != null && lon != null;
+  bool get hasCoords =>
+      lat != null && lon != null && (lat != 0.0 || lon != 0.0);
 
   Map<String, dynamic> toJson() => {
         'hop': hop,

@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -21,6 +22,7 @@ class AtlasScreen extends StatefulWidget {
 
 class _AtlasScreenState extends State<AtlasScreen> {
   final _targetCtrl = TextEditingController(text: '1.1.1.1');
+  static const _quickTargets = ['1.1.1.1', '8.8.8.8', 'google.com', 'youtube.com'];
   final _mapCtrl = MapController();
   List<TraceHop> _hops = [];
   List<Trace> _history = [];
@@ -112,6 +114,12 @@ class _AtlasScreenState extends State<AtlasScreen> {
             icon: const Icon(Icons.bug_report),
             onPressed: () => unawaited(_showLog()),
           ),
+          if (_hops.isNotEmpty)
+            IconButton(
+              tooltip: 'Copiar traza',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () => unawaited(_share()),
+            ),
           if (_history.isNotEmpty)
             IconButton(
               tooltip: 'Historial',
@@ -152,6 +160,24 @@ class _AtlasScreenState extends State<AtlasScreen> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final t in _quickTargets)
+                  ActionChip(
+                    label: Text(t),
+                    onPressed: _tracing
+                        ? null
+                        : () {
+                            _targetCtrl.text = t;
+                            unawaited(_trace());
+                          },
+                  ),
+              ],
+            ),
+          ),
           if (_tracing)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -170,6 +196,27 @@ class _AtlasScreenState extends State<AtlasScreen> {
               padding: const EdgeInsets.all(8),
               child: const Text(
                   '⚠ La ruta ha cambiado respecto a la traza anterior'),
+            ),
+          if (_hops.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  () {
+                    final resp = _hops.where((h) => h.ip != null).length;
+                    final dMs = _hops
+                        .lastWhere((h) => h.ms != null,
+                            orElse: () => _hops.last)
+                        .ms;
+                    final loss =
+                        ((_hops.length - resp) * 100 / _hops.length).round();
+                    return '$resp/${_hops.length} saltos · pérdida $loss%'
+                        '${dMs != null ? " · destino $dMs ms" : ""}';
+                  }(),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
             ),
           if (_asPath.isNotEmpty)
             Padding(
@@ -349,6 +396,29 @@ class _AtlasScreenState extends State<AtlasScreen> {
     _names = await AtlasNames.resolveAll(_hops);
     _asPath = await AtlasNames.asPath(_hops, _names);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _share() async {
+    final resp = _hops.where((h) => h.ip != null).length;
+    final dMs = _hops.lastWhere((h) => h.ms != null, orElse: () => _hops.last).ms;
+    final loss = _hops.isEmpty
+        ? 0
+        : ((_hops.length - resp) * 100 / _hops.length).round();
+    final sb = StringBuffer()
+      ..writeln('Atlas TermXTR — destino ${_targetCtrl.text.trim()}')
+      ..writeln(
+          '$resp/${_hops.length} saltos · pérdida $loss%${dMs != null ? " · destino $dMs ms" : ""}')
+      ..writeln('Ruta: $_asPath');
+    for (final h in _hops) {
+      final name = h.ip != null ? (_names[h.ip] ?? h.ip!) : 'sin respuesta';
+      sb.writeln(
+          '${h.hop}. $name (${h.ip ?? "*"})${h.ms != null ? " ${h.ms} ms" : ""}');
+    }
+    await Clipboard.setData(ClipboardData(text: sb.toString()));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Traza copiada al portapapeles')));
+    }
   }
 
   Future<void> _showLog() async {
