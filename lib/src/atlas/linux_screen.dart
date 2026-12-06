@@ -40,8 +40,8 @@ class _LinuxScreenState extends State<LinuxScreen> {
   }
 
   Future<void> _boot() async {
-    _print('arrancando busybox (ARM64 estatico)...');
-    final b = await TraceService.toolboxRun('busybox | head -1');
+    _print('arrancando consola...');
+    final b = await TraceService.toolboxRun('uname -a');
     setState(() => _banner = b.trim());
     _print(b.trim());
     _print('listo. comandos de solo lectura recomendados.');
