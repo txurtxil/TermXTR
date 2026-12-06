@@ -27,6 +27,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
   List<TraceHop> _hops = [];
   List<Trace> _history = [];
   Map<String, String> _names = {};
+  final Map<String, List<Map<String, dynamic>>> _inspected = {};
   String _asPath = '';
   bool _tracing = false;
   String? _error;
@@ -353,19 +354,23 @@ class _AtlasScreenState extends State<AtlasScreen> {
               Text(
                   'Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
               if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
+              if (h.ip != null && _inspected.containsKey(h.ip))
+                Text('Puertos: ' +
+                    _inspected[h.ip]!
+                        .map((r) => '${r['port']}')
+                        .join(', ')),
               if (h.ip != null)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (!h.isLan)
-                      TextButton.icon(
-                        icon: const Icon(Icons.settings_ethernet, size: 18),
-                        label: const Text('Analizar'),
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await _inspectAndShow(h);
-                        },
-                      ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.settings_ethernet, size: 18),
+                      label: const Text('Analizar'),
+                      onPressed: () async {
+                        Navigator.pop(context);
+                        await _inspectAndShow(h);
+                      },
+                    ),
                     TextButton.icon(
                       icon: const Icon(Icons.edit, size: 18),
                       label: const Text('Renombrar'),
@@ -433,8 +438,10 @@ class _AtlasScreenState extends State<AtlasScreen> {
   }
 
   static const _svcNames = {
-    22: 'SSH', 23: 'Telnet', 53: 'DNS', 80: 'HTTP', 161: 'SNMP',
-    443: 'HTTPS', 8080: 'HTTP-alt', 8291: 'RouterOS-API', 8728: 'MikroTik'
+    21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'SMTP', 53: 'DNS',
+    80: 'HTTP', 110: 'POP3', 161: 'SNMP', 443: 'HTTPS', 445: 'SMB',
+    554: 'RTSP', 3389: 'RDP', 7547: 'TR-069 (gestión ISP)',
+    8080: 'HTTP-alt', 8291: 'RouterOS-API', 9100: 'Impresión'
   };
 
   Future<void> _inspectAndShow(TraceHop h) async {
@@ -458,6 +465,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
       res = await TraceService.inspect(h.ip!);
     } catch (_) {}
     if (!mounted) return;
+    _inspected[h.ip!] = res;
     Navigator.pop(context);
     showDialog(
       context: context,
@@ -489,6 +497,18 @@ class _AtlasScreenState extends State<AtlasScreen> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copiar'),
+            onPressed: () async {
+              final txt = res
+                  .map((r) =>
+                      '${r['port']}: ${_svcNames[r['port']] ?? 'abierto'} - ${r['detail']}')
+                  .join('\n');
+              await Clipboard.setData(
+                  ClipboardData(text: 'Puertos ${h.ip}:\n$txt'));
+            },
+          ),
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cerrar')),

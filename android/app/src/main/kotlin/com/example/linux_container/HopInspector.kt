@@ -2,19 +2,24 @@ package com.example.linux_container
 
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocketFactory
 
-// v2.50.0 Atlas - ficha tecnica del salto: conexiones TCP de solo lectura
-// a puertos comunes + banner SSH + titulo HTTP + sujeto TLS. Timeouts
-// cortos, hilos paralelos, solo sobre IPs de la propia traza.
+// v2.51.0 Atlas - ficha tecnica ampliada: 16 puertos (incl. TR-069 del
+// carrier, SMB/RDP/impresion), Server header HTTP, emisor y validez del
+// cert TLS. Solo lectura, timeouts cortos, tope 8s.
 
 object HopInspector {
 
-    private val ports =
-        listOf(22, 23, 53, 80, 161, 443, 8080, 8291, 8728)
+    private val ports = listOf(
+        21, 22, 23, 25, 53, 80, 110, 161,
+        443, 445, 554, 3389, 7547, 8080, 8291, 9100
+    )
 
     fun inspect(ip: String): String {
         val open = ConcurrentHashMap<Int, String>()
@@ -27,8 +32,8 @@ object HopInspector {
                     try {
                         val detail = when (p) {
                             22 -> sshBanner(s)
-                            80 -> httpTitle(s, ip)
-                            443 -> tlsSubject(s, ip)
+                            80 -> httpInfo(s, ip)
+                            443 -> tlsInfo(s, ip)
                             else -> ""
                         }
                         open[p] = detail
@@ -41,7 +46,7 @@ object HopInspector {
             t.isDaemon = true
             t.start()
         }
-        latch.await(6, TimeUnit.SECONDS)
+        latch.await(8, TimeUnit.SECONDS)
         val sb = StringBuilder("[")
         var first = true
         for ((p, d) in open.toSortedMap()) {
@@ -55,22 +60,25 @@ object HopInspector {
         return sb.toString()
     }
 
-    private fun tlsSubject(s: Socket, ip: String): String {
+    private fun tlsInfo(s: Socket, ip: String): String {
         return try {
             val f = SSLSocketFactory.getDefault() as SSLSocketFactory
             val tls = f.createSocket(s, ip, 443, true) as javax.net.ssl.SSLSocket
             tls.startHandshake()
             val cert = tls.session.peerCertificates[0] as java.security.cert.X509Certificate
             val subj = cert.subjectX500Principal.name
+            val iss = cert.issuerX500Principal.name
             tls.close()
-            val m = Regex("CN=([^,]+)").find(subj)
-            "TLS: " + (m?.groupValues?.get(1) ?: subj)
+            val cn = Regex("CN=([^,]+)").find(subj)?.groupValues?.get(1) ?: subj
+            val icn = Regex("CN=([^,]+)").find(iss)?.groupValues?.get(1) ?: iss
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            "TLS: $cn · emisor: $icn · válido hasta ${fmt.format(cert.notAfter)}"
         } catch (_: Exception) {
             ""
         }
     }
 
-    private fun httpTitle(s: Socket, ip: String): String {
+    private fun httpInfo(s: Socket, ip: String): String {
         return try {
             s.soTimeout = 1500
             val w = s.getOutputStream()
@@ -81,9 +89,17 @@ object HopInspector {
             w.flush()
             val raw = s.getInputStream().readBytes().take(4096)
                 .toByteArray().toString(Charsets.ISO_8859_1)
-            val m = Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(raw)
-            "HTTP: " + (m?.groupValues?.get(1)?.trim()?.take(60)
-                ?: raw.lines().firstOrNull()?.take(40) ?: "")
+            val title = Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE)
+                .find(raw)?.groupValues?.get(1)?.trim()?.take(50)
+            val server = Regex("(?im)^Server:\\s*(.+)$")
+                .find(raw)?.groupValues?.get(1)?.trim()?.take(40)
+            val parts = listOfNotNull(
+                title?.let { "HTTP: $it" },
+                server?.let { "Server: $it" }
+            )
+            parts.joinToString(" · ").ifEmpty {
+                raw.lines().firstOrNull()?.take(40) ?: ""
+            }
         } catch (_: Exception) {
             ""
         }
