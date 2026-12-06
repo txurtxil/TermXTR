@@ -38,6 +38,15 @@ const Map<String, Color> _osColors = {
   'raspbian': Color(0xFFC51A4A), 'generic': Color(0xFF2D5F8A),
 };
 
+PopupMenuEntry<String> _menuSection(String title) => PopupMenuItem<String>(
+      enabled: false,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Text(
+        title,
+        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+      ),
+    );
+
 class HostsScreen extends StatefulWidget {
   final void Function(SshHost host) onConnect;
   final String? rootfsPath;
@@ -414,19 +423,23 @@ class _HostsScreenState extends State<HostsScreen> {
               if (val == 'about') Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()));
             },
             itemBuilder: (ctx) => [
-              const PopupMenuItem(value: 'passwd', child: ListTile(dense: true, leading: Icon(Icons.key, color: AppColors.textLo), title: Text('Cambiar contraseña', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'router', child: ListTile(dense: true, leading: Icon(Icons.router, color: AppColors.textLo), title: Text('Router · comandos LAN', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'multiexec', child: ListTile(dense: true, leading: Icon(Icons.playlist_play, color: AppColors.textLo), title: Text('Ejecutar comando en varios hosts', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'atlas', child: Text('Atlas - ruta WAN')),
+              _menuSection('ATLAS · RED'),
+              const PopupMenuItem(value: 'atlas', child: ListTile(dense: true, leading: Icon(Icons.route, color: AppColors.textLo), title: Text('Atlas · ruta WAN y herramientas', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'map', child: ListTile(dense: true, leading: Icon(Icons.hub, color: AppColors.textLo), title: Text('Grafo de conexiones', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuDivider(),
+              _menuSection('SSH'),
               PopupMenuItem(value: 'snippets', child: ListTile(dense: true, leading: Icon(Icons.electric_bolt, color: AppColors.textLo), title: Text('Snippets de comandos', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'multiexec', child: ListTile(dense: true, leading: Icon(Icons.playlist_play, color: AppColors.textLo), title: Text('Ejecutar comando en varios hosts', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'router', child: ListTile(dense: true, leading: Icon(Icons.router, color: AppColors.textLo), title: Text('Router · comandos LAN', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'tunnels', child: ListTile(dense: true, leading: Icon(Icons.alt_route, color: AppColors.textLo), title: Text('Tuneles SSH (port forwarding)', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'knownhosts', child: ListTile(dense: true, leading: Icon(Icons.verified_user, color: AppColors.textLo), title: Text('Hosts conocidos (SSH)', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'identity', child: ListTile(dense: true, leading: Icon(Icons.vpn_key, color: AppColors.textLo), title: Text('Identidad SSH (claves sin password)', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'sshserver', child: ListTile(dense: true, leading: Icon(Icons.dns, color: AppColors.accent), title: Text('Servidor SSH (esta app)', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuDivider(),
-              const PopupMenuItem(value: 'tunnels', child: ListTile(dense: true, leading: Icon(Icons.alt_route, color: AppColors.textLo), title: Text('Tuneles SSH (port forwarding)', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'knownhosts', child: ListTile(dense: true, leading: Icon(Icons.verified_user, color: AppColors.textLo), title: Text('Hosts conocidos (SSH)', style: TextStyle(color: AppColors.textHi)))),
-              const PopupMenuItem(value: 'map', child: ListTile(dense: true, leading: Icon(Icons.hub, color: AppColors.textLo), title: Text('Mapa', style: TextStyle(color: AppColors.textHi)))),
+              _menuSection('DATOS'),
               const PopupMenuItem(value: 'export', child: ListTile(dense: true, leading: Icon(Icons.upload, color: AppColors.textLo), title: Text('Exportar hosts a fichero', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'import', child: ListTile(dense: true, leading: Icon(Icons.download, color: AppColors.textLo), title: Text('Importar hosts de fichero', style: TextStyle(color: AppColors.textHi)))),
+              const PopupMenuItem(value: 'passwd', child: ListTile(dense: true, leading: Icon(Icons.key, color: AppColors.textLo), title: Text('Cambiar contraseña', style: TextStyle(color: AppColors.textHi)))),
               const PopupMenuItem(value: 'about', child: ListTile(dense: true, leading: Icon(Icons.info_outline, color: AppColors.textLo), title: Text('Acerca de', style: TextStyle(color: AppColors.textHi)))),
             ],
           ),

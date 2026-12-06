@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../storage/app_paths.dart';
+import 'trace_models.dart';
 
 Future<File> atlasReportPdf({required String myIp}) async {
   final doc = pw.Document();
@@ -172,4 +173,44 @@ Future<File> atlasReportPdf({required String myIp}) async {
 Future<void> shareReport(File pdf) async {
   await Share.shareXFiles([XFile(pdf.path)],
       subject: 'Informe Atlas TermXTR');
+}
+
+// v2.70.0 - informe de una traza concreta (1 pagina, para compartir).
+Future<File> tracePdf(Trace t, Map<String, String> names,
+    {required String myIp}) async {
+  final doc = pw.Document();
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      build: (ctx) => [
+        pw.Text('TermXTR Atlas — Traza WAN',
+            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 4),
+        pw.Text(
+            'Destino: ${t.target} — ${t.ts.toLocal()} · Movil: $myIp'),
+        pw.SizedBox(height: 10),
+        pw.TableHelper.fromTextArray(
+          headers: ['Salto', 'Nombre', 'IP', 'PTR', 'ms'],
+          data: [
+            for (final h in t.hops)
+              [
+                '${h.hop}',
+                h.ip != null ? (names[h.ip] ?? '') : '',
+                (h.ip ?? '*').toString(),
+                (h.ptr ?? '').toString(),
+                (h.ms ?? '-').toString(),
+              ]
+          ],
+        ),
+        pw.SizedBox(height: 12),
+        pw.Text(
+          'Generado por TermXTR Atlas. Solo lectura.',
+          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey),
+        ),
+      ],
+    ),
+  );
+  final file = File('${AppPaths.base}/atlas_trace.pdf');
+  await file.writeAsBytes(await doc.save(), flush: true);
+  return file;
 }

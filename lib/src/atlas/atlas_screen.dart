@@ -154,6 +154,12 @@ class _AtlasScreenState extends State<AtlasScreen> {
           ),
           if (_hops.isNotEmpty)
             IconButton(
+              tooltip: 'Exportar traza en PDF',
+              icon: const Icon(Icons.picture_as_pdf),
+              onPressed: () => unawaited(_exportTracePdf()),
+            ),
+          if (_hops.isNotEmpty)
+            IconButton(
               tooltip: 'Copiar traza',
               icon: const Icon(Icons.ios_share),
               onPressed: () => unawaited(_share()),
@@ -469,6 +475,41 @@ class _AtlasScreenState extends State<AtlasScreen> {
     _names = await AtlasNames.resolveAll(_hops);
     _asPath = await AtlasNames.asPath(_hops, _names);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _exportTracePdf() async {
+    showDialog(
+      context: context,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 12),
+          Text('Generando PDF...'),
+        ]),
+      ),
+    );
+    try {
+      final pdf = await tracePdf(
+        Trace(
+            ts: DateTime.now(),
+            target: _targetCtrl.text.trim(),
+            hops: _hops),
+        _names,
+        myIp: _myIp,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      await shareReport(pdf);
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('PDF fallo: $e')));
+      }
+    }
   }
 
   Future<void> _share() async {
