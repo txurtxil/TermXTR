@@ -44,6 +44,8 @@ class _AntenasScreenState extends State<AntenasScreen> {
   String _err = '';
   bool _busy = false;
   Position? _pos;
+  final MapController _mapCtrl = MapController();
+  _CellStat? _pinned;
   Map<String, dynamic> _net = {};
   int _view = 0;
   final List<_CellStat> _stats = [];
@@ -528,6 +530,21 @@ class _AntenasScreenState extends State<AntenasScreen> {
               ? 'Estimada en ${st.lat.toStringAsFixed(5)}, ${st.lon.toStringAsFixed(5)} (±${st.radius.round()} m)'
               : 'Acumula muestras con GPS (pasea con Antenas) para estimar su posicion'),
           Text('Ultima vez vista: ${DateTime.fromMillisecondsSinceEpoch(st.lastTs).toLocal()}'),
+          if (st.radius > 0)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                setState(() => _pinned = _pinned == st ? null : st);
+                if (_pinned != null) {
+                  _mapCtrl.move(LatLng(st.lat, st.lon), 17);
+                }
+              },
+              icon: const Icon(Icons.location_pin, color: Colors.tealAccent),
+              label: Text(
+                _pinned == st ? 'Quitar chincheta' : 'Ver en mapa (chincheta + distancia)',
+                style: const TextStyle(color: Colors.tealAccent),
+              ),
+            ),
           const SizedBox(height: 6),
           const Text(
               'El modelo de antena no lo expone la red: lo identificable es eNB/sector/banda/PCI y su posicion estimada por tus propias mediciones.',
@@ -566,6 +583,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
           initialCenter: center,
           initialZoom: towers.isEmpty ? 15 : 13,
         ),
+        mapController: _mapCtrl,
         children: [
           TileLayer(
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -583,6 +601,17 @@ class _AntenasScreenState extends State<AntenasScreen> {
                   color: _sigColor(_routePts[i].dbm),
                 ),
             ]),
+          if (_pinned != null && _pos != null)
+            PolylineLayer(polylines: [
+              Polyline(
+                points: [
+                  LatLng(_pos!.latitude, _pos!.longitude),
+                  LatLng(_pinned!.lat, _pinned!.lon),
+                ],
+                strokeWidth: 3,
+                color: Colors.tealAccent,
+              ),
+            ]),
           CircleLayer(
             circles: [
               for (final s in _stats)
@@ -597,6 +626,38 @@ class _AntenasScreenState extends State<AntenasScreen> {
             ],
           ),
           MarkerLayer(markers: [
+            if (_pinned != null)
+              Marker(
+                point: LatLng(_pinned!.lat, _pinned!.lon),
+                width: 44,
+                height: 44,
+                child: const Icon(Icons.location_pin,
+                    color: Colors.tealAccent, size: 40),
+              ),
+            if (_pinned != null && _pos != null)
+              Marker(
+                point: LatLng(
+                  (_pos!.latitude + _pinned!.lat) / 2,
+                  (_pos!.longitude + _pinned!.lon) / 2,
+                ),
+                width: 170,
+                height: 30,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black87,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.tealAccent),
+                  ),
+                  child: Text(
+                    'a ${_distM(_pos!.latitude, _pos!.longitude, _pinned!.lat, _pinned!.lon).round()} m de tu posicion',
+                    style: const TextStyle(
+                        color: Colors.tealAccent,
+                        fontSize: 11,
+                        fontFamily: 'monospace'),
+                  ),
+                ),
+              ),
             if (_pos != null)
               Marker(
                 point: center,
