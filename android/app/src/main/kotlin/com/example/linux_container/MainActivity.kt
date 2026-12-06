@@ -178,6 +178,16 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }.start()
                 }
+                "netInfo" -> {
+                    Thread {
+                        try {
+                            val json = CellAudit.netInfo(this)
+                            runOnUiThread { result.success(json) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("NET_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }

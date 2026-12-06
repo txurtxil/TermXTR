@@ -44,6 +44,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   String _err = '';
   bool _busy = false;
   Position? _pos;
+  Map<String, dynamic> _net = {};
   int _view = 0;
   final List<_CellStat> _stats = [];
   int _handovers = 0;
@@ -82,6 +83,10 @@ class _AntenasScreenState extends State<AntenasScreen> {
       _pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high);
       await _saveMeasurement();
+      try {
+        final ni = await TraceService.netInfo();
+        if (ni.isNotEmpty) _net = ni;
+      } catch (_) {}
     } catch (e) {
       _err = _err.isEmpty ? '$e' : '$_err\n$e';
     }
@@ -317,6 +322,18 @@ class _AntenasScreenState extends State<AntenasScreen> {
                       'MCC/MNC: ${serving['mcc']}/${serving['mnc']} · TAC: ${serving['tac']} · CI: ${serving['ci'] ?? serving['nci'] ?? serving['cid']}'),
                   Text(
                       'EARFCN: ${serving['earfcn'] ?? serving['nrarfcn'] ?? serving['arfcn'] ?? serving['uarfcn']} · PCI/PSC: ${serving['pci'] ?? serving['psc'] ?? '-'}'),
+                  if (serving['rsrp'] != null)
+                    Text(
+                        "RSRP ${serving['rsrp']} · RSRQ ${serving['rsrq']} · SINR ${serving['rssnr'] ?? serving['sinr']} · CQI ${serving['cqi'] ?? '-'} dB"),
+                  if ((serving['ta'] as int?) != null && (serving['ta'] as int) > 0)
+                    Text(
+                        "Distancia estimada (TA): ~${((serving['ta'] as int) * 78)} m de la antena"),
+                  if (_net.isNotEmpty)
+                    Text(
+                        "Red: ${_net['opName']} (${_net['opCode']}) · ${_netTypeName(_net['netType'])} · roaming: ${_net["roaming"]}"),
+                  if (_net.isNotEmpty && (_net['ips'] as List? ?? const []).isNotEmpty)
+                    Text(
+                        "IP: ${(_net['ips'] as List).first} · gw: ${(_net['gateway'] as List? ?? const []).isNotEmpty ? (_net['gateway'] as List).first : '-'} · DNS: ${(_net['dns'] as List? ?? const []).join(', ')}"),
                   const SizedBox(height: 6),
                   Row(children: [
                     Expanded(
@@ -509,7 +526,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
             Text('eNB: $enb · sector: $sector (derivado de CI ${st.rawId})'),
           Text(st.radius > 0
               ? 'Estimada en ${st.lat.toStringAsFixed(5)}, ${st.lon.toStringAsFixed(5)} (±${st.radius.round()} m)'
-              : 'Sin estimacion de posicion aun (muestras sin GPS)'),
+              : 'Acumula muestras con GPS (pasea con Antenas) para estimar su posicion'),
           Text('Ultima vez vista: ${DateTime.fromMillisecondsSinceEpoch(st.lastTs).toLocal()}'),
           const SizedBox(height: 6),
           const Text(
@@ -519,6 +536,14 @@ class _AntenasScreenState extends State<AntenasScreen> {
       ),
     );
   }
+
+  static const _netTypes = {
+    0: 'UNKNOWN', 1: 'GPRS', 2: 'EDGE', 3: 'UMTS', 8: 'HSDPA', 10: 'HSPA',
+    13: 'LTE', 19: 'LTE_CA', 20: 'NR (5G)', 9: 'HSUPA'
+  };
+
+  static String _netTypeName(dynamic t) =>
+      _netTypes[t] ?? 'tipo $t';
 
   Widget _mapBox() {
     if (_pos == null && _stats.every((s) => s.radius == 0)) {

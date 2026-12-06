@@ -25,6 +25,19 @@ class TraceService {
     }
   }
 
+  // Red del dispositivo: IPs, gateway, DNS, operador, tipo.
+  static Future<Map<String, dynamic>> netInfo() async {
+    try {
+      final raw = await _ch.invokeMethod<String>('netInfo');
+      if (raw == null) return {};
+      final d = jsonDecode(raw);
+      if (d is Map && d.containsKey('error')) return {};
+      return Map<String, dynamic>.from(d as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
   // Barrido de la LAN local: equipos vivos + PTR + puertos.
   static Future<List<Map<String, dynamic>>> scanLan(String base) async {
     final raw = await _ch.invokeMethod<String>('scanLan', {'base': base});

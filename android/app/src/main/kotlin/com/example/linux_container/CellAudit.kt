@@ -7,6 +7,7 @@ import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
 import android.telephony.CellInfoWcdma
+import android.telephony.CellSignalStrengthNr
 import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,6 +37,17 @@ object CellAudit {
                         o.put("mnc", ci.cellIdentity.mncString ?: "")
                         o.put("dbm", ci.cellSignalStrength.dbm)
                         o.put("level", ci.cellSignalStrength.level)
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            val ss = ci.cellSignalStrength
+                            o.put("rsrp", ss.rsrp)
+                            o.put("rsrq", ss.rsrq)
+                            o.put("rssnr", ss.rssnr)
+                            o.put("cqi", ss.cqi)
+                        }
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            o.put("ta", ci.cellSignalStrength.timingAdvance)
+                            o.put("bw", ci.cellIdentity.bandwidth)
+                        }
                     }
                     is CellInfoWcdma -> {
                         o.put("type", "WCDMA")
@@ -70,6 +82,12 @@ object CellAudit {
                             o.put("mnc", id.mncString ?: "")
                             o.put("dbm", ci.cellSignalStrength.dbm)
                             o.put("level", ci.cellSignalStrength.level)
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                val ss = ci.cellSignalStrength as CellSignalStrengthNr
+                                o.put("rsrp", ss.csiRsrp)
+                                o.put("rsrq", ss.csiRsrq)
+                                o.put("sinr", ss.csiSinr)
+                            }
                         }
                     }
                     else -> {
@@ -88,6 +106,39 @@ object CellAudit {
             return err.toString()
         }
         return arr.toString()
+    }
+
+    // Red del dispositivo: IPs propias, gateway, DNS, operador, tipo.
+    fun netInfo(context: Context): String {
+        val o = JSONObject()
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                    as android.net.ConnectivityManager
+            val tm = context.getSystemService(Context.TELEPHONY_SERVICE)
+                    as android.telephony.TelephonyManager
+            val lp = cm.getLinkProperties(cm.activeNetwork)
+            val ips = JSONArray()
+            lp?.linkAddresses?.forEach { ips.put(it.address.hostAddress ?: "") }
+            o.put("ips", ips)
+            o.put("iface", lp?.interfaceName ?: "")
+            val gw = JSONArray()
+            lp?.routes?.forEach { if (it.isDefaultRoute) gw.put(it.gateway?.hostAddress ?: "") }
+            o.put("gateway", gw)
+            val dns = JSONArray()
+            lp?.dnsServers?.forEach { dns.put(it.hostAddress ?: "") }
+            o.put("dns", dns)
+            o.put("opName", tm.networkOperatorName ?: "")
+            o.put("opCode", tm.networkOperator ?: "")
+            o.put("simOp", tm.simOperatorName ?: "")
+            o.put("roaming", tm.isNetworkRoaming)
+            o.put("netType", tm.dataNetworkType)
+            o.put("dataState", tm.dataState)
+        } catch (e: SecurityException) {
+            o.put("error", "permiso telefono/ubicacion")
+        } catch (e: Exception) {
+            o.put("error", e.message ?: "netInfo fallo")
+        }
+        return o.toString()
     }
 
     // Banda humana desde EARFCN (LTE) o NR-ARFCN (5G), tablas comunes EU.
