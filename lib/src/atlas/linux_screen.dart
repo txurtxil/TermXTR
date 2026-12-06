@@ -23,14 +23,16 @@ class _LinuxScreenState extends State<LinuxScreen> {
   String _banner = '';
 
   static const _quick = [
-    'ip neigh',
-    'ip route',
-    'ip addr',
-    'ip -s link',
-    'cat /proc/net/arp',
     'uname -a',
-    'busybox | head -3',
-    'free',
+    'ifconfig',
+    'cat /proc/meminfo',
+    'cat /proc/cpuinfo',
+    'getprop ro.build.version.security_patch',
+    'dumpsys battery',
+    'ps -ef',
+    'df',
+    'getprop gsm.operator.alpha',
+    'mount | head -20',
   ];
 
   @override

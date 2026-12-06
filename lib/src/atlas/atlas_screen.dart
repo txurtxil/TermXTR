@@ -606,8 +606,8 @@ class _AtlasScreenState extends State<AtlasScreen> {
       ),
       (
         Icons.terminal,
-        'Linux',
-        'Busybox ARM embebido: consola y diagnostico de red',
+        'Sistema',
+        'Shell toybox: diagnostico del propio dispositivo (kernel, RAM, bateria, red)',
         () => Navigator.push(
             context, MaterialPageRoute(builder: (_) => const LinuxScreen()))
       ),
