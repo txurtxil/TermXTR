@@ -11,6 +11,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'antenas_screen.dart';
+import 'linux_screen.dart';
 import 'report.dart';
 import 'atlas_names.dart';
 import 'trace_models.dart';
@@ -602,6 +603,13 @@ class _AtlasScreenState extends State<AtlasScreen> {
             context,
             MaterialPageRoute(
                 builder: (_) => const AntenasScreen()))
+      ),
+      (
+        Icons.terminal,
+        'Linux',
+        'Busybox ARM embebido: consola y diagnostico de red',
+        () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => const LinuxScreen()))
       ),
       (Icons.history, 'Historial', 'Trazas guardadas y cambios de ruta',
           () => _showHistory()),

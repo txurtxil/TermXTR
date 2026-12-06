@@ -1,0 +1,175 @@
+// lib/src/atlas/linux_screen.dart
+// v2.58.0 Atlas - Linux ARM embebido: consola del busybox (sin root).
+// Chips de diagnostico de red + campo de comando libre. Todo proceso
+// propio del UID de la app.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'trace_service.dart';
+
+class LinuxScreen extends StatefulWidget {
+  const LinuxScreen({super.key});
+  @override
+  State<LinuxScreen> createState() => _LinuxScreenState();
+}
+
+class _LinuxScreenState extends State<LinuxScreen> {
+  final _ctrl = TextEditingController();
+  final _scroll = ScrollController();
+  final List<String> _log = [];
+  bool _busy = false;
+  String _banner = '';
+
+  static const _quick = [
+    'ip neigh',
+    'ip route',
+    'ip addr',
+    'ip -s link',
+    'cat /proc/net/arp',
+    'uname -a',
+    'busybox | head -3',
+    'free',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_boot());
+  }
+
+  Future<void> _boot() async {
+    _print('arrancando busybox (ARM64 estatico)...');
+    final b = await TraceService.toolboxRun('busybox | head -1');
+    setState(() => _banner = b.trim());
+    _print(b.trim());
+    _print('listo. comandos de solo lectura recomendados.');
+  }
+
+  void _print(String s) {
+    _log.addAll(s.split('\n'));
+    if (_log.length > 400) _log.removeRange(0, _log.length - 400);
+  }
+
+  Future<void> _run(String cmd) async {
+    final c = cmd.trim();
+    if (c.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _print('\$ $c');
+    });
+    final out = await TraceService.toolboxRun(c);
+    setState(() {
+      _print(out.trimRight());
+      _busy = false;
+    });
+    _scrollToEnd();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Linux embebido'),
+        actions: [
+          IconButton(
+            tooltip: 'Volver a arrancar',
+            icon: const Icon(Icons.restart_alt),
+            onPressed: () {
+              _log.clear();
+              unawaited(_boot());
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_banner.isNotEmpty)
+            Container(
+              width: double.infinity,
+              color: Colors.green.withValues(alpha: 0.12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(_banner,
+                  style: const TextStyle(
+                      fontFamily: 'monospace', fontSize: 11)),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final q in _quick)
+                  ActionChip(
+                    label: Text(q, style: const TextStyle(fontSize: 11)),
+                    onPressed:
+                        _busy ? null : () => unawaited(_run(q)),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.all(12),
+              itemCount: _log.length,
+              itemBuilder: (_, i) => Text(
+                _log[i],
+                style: const TextStyle(
+                    fontFamily: 'monospace', fontSize: 11, height: 1.3),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: 'comando busybox',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    style: const TextStyle(
+                        fontFamily: 'monospace', fontSize: 12),
+                    onSubmitted: (_) {
+                      unawaited(_run(_ctrl.text));
+                      _ctrl.clear();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          unawaited(_run(_ctrl.text));
+                          _ctrl.clear();
+                        },
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.send),
+                ),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
