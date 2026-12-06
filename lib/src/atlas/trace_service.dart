@@ -36,29 +36,20 @@ class TraceService {
 
   static Future<List<TraceHop>> trace(String target,
       {int maxHops = 24, int timeoutMs = 2000}) async {
-    final reqId = await _ch.invokeMethod<int>('traceRoute',
+    final res = await _ch.invokeMethod<String>('traceRoute',
         {'target': target, 'maxHops': maxHops, 'timeoutMs': timeoutMs});
-    if (reqId == null) throw StateError('Sin ack del canal nativo');
-    final deadline = DateTime.now().add(const Duration(seconds: 120));
-    while (DateTime.now().isBefore(deadline)) {
-      await Future.delayed(const Duration(seconds: 1));
-      final res =
-          await _ch.invokeMethod<String>('pollTrace', {'reqId': reqId});
-      if (res == null) continue;
-      if (res.startsWith('ERROR: ')) throw StateError(res.substring(7));
-      final list = jsonDecode(res) as List;
-      return list.map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        return TraceHop(
-          hop: (m['hop'] ?? 0) as int,
-          ip: m['ip'] as String?,
-          ms: (m['ms'] as num?)?.toInt(),
-          ptr: m['ptr'] as String?,
-        );
-      }).toList();
-    }
-    throw StateError(
-        'La traza excedio 120s (red lenta o ICMP filtrado). Intentalo de nuevo.');
+    if (res == null) throw StateError('Sin respuesta del canal nativo');
+    if (res.startsWith('ERROR: ')) throw StateError(res.substring(7));
+    final list = jsonDecode(res) as List;
+    return list.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return TraceHop(
+        hop: (m['hop'] ?? 0) as int,
+        ip: m['ip'] as String?,
+        ms: (m['ms'] as num?)?.toInt(),
+        ptr: m['ptr'] as String?,
+      );
+    }).toList();
   }
 
   static bool _isPrivate(String ip) {

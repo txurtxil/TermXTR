@@ -139,25 +139,17 @@ class MainActivity : FlutterFragmentActivity() {
                     val target = call.argument<String>("target") ?: "1.1.1.1"
                     val maxHops = call.argument<Int>("maxHops") ?: 24
                     val timeoutMs = call.argument<Int>("timeoutMs") ?: 2000
-                    val id = ++traceSeq
-                    pendingTraces[id] = result
-                    val si = Intent(this, AtlasVpnService::class.java)
-                    si.putExtra(AtlasVpnService.EXTRA_TARGET, target)
-                    si.putExtra(AtlasVpnService.EXTRA_MAXHOPS, maxHops)
-                    si.putExtra(AtlasVpnService.EXTRA_TIMEOUT, timeoutMs)
-                    si.putExtra(AtlasVpnService.EXTRA_REQID, id)
-                    startService(si)
-                    result.success(id)
-                }
-                "pollTrace" -> {
-                    val pid = call.argument<Int>("reqId") ?: -1
-                    val perr = traceErrors.remove(pid)
-                    val pjson = traceResults.remove(pid)
-                    when {
-                        perr != null -> result.success("ERROR: $perr")
-                        pjson != null -> result.success(pjson)
-                        else -> result.success(null)
-                    }
+                    Thread {
+                        try {
+                            val json = TracerouteEngine.trace(target, maxHops, timeoutMs)
+                            runOnUiThread { result.success(json) }
+                        } catch (e: Throwable) {
+                            val c = if (e is java.lang.reflect.InvocationTargetException) (e.cause ?: e) else e
+                            runOnUiThread {
+                                result.error("TRACE_ERROR", "${c.javaClass.simpleName}: ${c.message}", null)
+                            }
+                        }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
