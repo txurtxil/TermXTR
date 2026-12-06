@@ -6,15 +6,16 @@ class RoutePoint {
   final int ts;
   final String cellKey;
   final int dbm;
+  final int pingMs;
   const RoutePoint(
       {required this.lat,
       required this.lon,
       required this.ts,
       required this.cellKey,
-      required this.dbm});
+      required this.dbm, this.pingMs = -1});
 
   Map<String, dynamic> toJson() =>
-      {'lat': lat, 'lon': lon, 'ts': ts, 'cell': cellKey, 'dbm': dbm};
+      {'lat': lat, 'lon': lon, 'ts': ts, 'cell': cellKey, 'dbm': dbm, 'pingMs': pingMs};
 }
 
 // GPX 1.1 estandar: trkpt con extensiones <cell> y <dbm>.

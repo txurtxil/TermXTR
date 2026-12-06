@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'report.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -48,6 +49,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   Position? _pos;
   final MapController _mapCtrl = MapController();
   _CellStat? _pinned;
+  List<Map<String, dynamic>> _coverage = [];
   Map<String, dynamic> _net = {};
   int _view = 0;
   final List<_CellStat> _stats = [];
@@ -139,8 +141,24 @@ class _AntenasScreenState extends State<AntenasScreen> {
     } catch (_) {}
   }
 
+  Future<void> _loadCoverage() async {
+    try {
+      final f = File('${AppPaths.base}/coverage.jsonl');
+      if (!await f.exists()) return;
+      final lines = await f.readAsLines();
+      final start = lines.length > 8000 ? lines.length - 8000 : 0;
+      _coverage = lines
+          .sublist(start)
+          .where((l) => l.trim().isNotEmpty)
+          .map((l) => (jsonDecode(l) as Map).cast<String, dynamic>())
+          .toList();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
   Future<void> _loadAnalytics() async {
     _maybeWeeklyReport();
+    _loadCoverage();
     _stats.clear();
     _handovers = 0;
     try {
@@ -499,12 +517,21 @@ class _AntenasScreenState extends State<AntenasScreen> {
           ? '-'
           : '${serving['type']}-${serving['ci'] ?? serving['nci'] ?? serving['cid']}';
       final dbm = (serving?['dbm'] as num?)?.toInt() ?? -120;
+      var pingMs = -1;
+      try {
+        final pch = MethodChannel('xtr/atlas');
+        final ps = await pch
+            .invokeMethod<String>('nativeInfo', {'kind': 'ping8'})
+            .timeout(const Duration(seconds: 3), onTimeout: () => '-1');
+        pingMs = int.tryParse((ps ?? '-1').trim()) ?? -1;
+      } catch (_) {}
       _routePts.add(RoutePoint(
           lat: pos.latitude,
           lon: pos.longitude,
           ts: DateTime.now().millisecondsSinceEpoch,
           cellKey: key,
-          dbm: dbm));
+          dbm: dbm,
+          pingMs: pingMs));
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -523,12 +550,27 @@ class _AntenasScreenState extends State<AntenasScreen> {
       await File('${dir.path}/$name.json').writeAsString(
           jsonEncode(_routePts.map((p) => p.toJson()).toList()),
           flush: true);
+      try {
+        final cov = File('${AppPaths.base}/coverage.jsonl');
+        final sink = cov.openWrite(mode: FileMode.append);
+        for (final p in _routePts) {
+          sink.writeln(jsonEncode(p.toJson()));
+        }
+        await sink.flush();
+        await sink.close();
+      } catch (_) {}
       final gpxF = File('${dir.path}/$name.gpx');
       await gpxF.writeAsString(buildGpx(name, _routePts), flush: true);
       await Share.shareXFiles([XFile(gpxF.path)], subject: 'Ruta Atlas $name');
     } catch (e) {
       setState(() => _err = 'Guardar ruta: $e');
     }
+  }
+
+  Color _covColor(int dbm) {
+    if (dbm >= -85) return Colors.green;
+    if (dbm >= -100) return Colors.amber;
+    return Colors.red;
   }
 
   void _cellDetail(_CellStat st) {
@@ -633,6 +675,20 @@ class _AntenasScreenState extends State<AntenasScreen> {
                 color: Colors.tealAccent,
               ),
             ]),
+          if (_coverage.isNotEmpty)
+            CircleLayer<Object>(
+              circles: [
+                for (final c in _coverage)
+                  CircleMarker(
+                    point: LatLng((c['lat'] as num).toDouble(), (c['lon'] as num).toDouble()),
+                    radius: 15,
+                    useRadiusInMeter: true,
+                    color: _covColor((c['dbm'] as num?)?.toInt() ?? -120)
+                        .withOpacity(0.45),
+                    borderColor: Colors.transparent,
+                  ),
+              ],
+            ),
           CircleLayer(
             circles: [
               for (final s in _stats)

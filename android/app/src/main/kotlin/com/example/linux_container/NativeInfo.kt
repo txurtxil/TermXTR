@@ -15,7 +15,8 @@ object NativeInfo {
         "batt" -> batt(context)
         "wifi" -> wifi(context)
         "mem" -> mem(context)
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem)"
+        "ping8" -> ping8()
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|ping8)"
     }
 
     private fun batt(context: Context): String {
@@ -56,5 +57,18 @@ object NativeInfo {
         val total = mi.totalMem / 1048576
         val avail = mi.availMem / 1048576
         return "mem total: $total MB\nmem disponible: $avail MB\nlow memory: ${mi.lowMemory}"
+    }
+
+    private fun ping8(): String {
+        val t0 = System.currentTimeMillis()
+        return try {
+            val s = java.net.Socket()
+            s.connect(java.net.InetSocketAddress("8.8.8.8", 53), 1500)
+            val ms = System.currentTimeMillis() - t0
+            s.close()
+            "$ms"
+        } catch (e: Exception) {
+            "-1"
+        }
     }
 }
