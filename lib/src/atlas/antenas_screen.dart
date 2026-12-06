@@ -1,11 +1,12 @@
 // lib/src/atlas/antenas_screen.dart
-// v2.54.0 Atlas capa Antenas - auditoria celular: servidora + vecinas,
-// banda humana, nivel dBm, posicion GPS y mediciones JSONL para
-// triangulacion futura de torres. Mentalidad infra: inventario de celdas.
+// v2.55.0 Atlas Antenas - audit + ANALITICA de cobertura: estadisticas
+// por celda desde atlas_cells.jsonl, estimacion de torres por centroide
+// ponderado (peso ~ dBm), handovers, WCDMA parseado.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -21,11 +22,27 @@ class AntenasScreen extends StatefulWidget {
   State<AntenasScreen> createState() => _AntenasScreenState();
 }
 
+class _CellStat {
+  String key = '';
+  String label = '';
+  int count = 0;
+  int sumDbm = 0;
+  int minDbm = 0;
+  int maxDbm = -200;
+  int lastTs = 0;
+  double lat = 0;
+  double lon = 0;
+  double radius = 0;
+}
+
 class _AntenasScreenState extends State<AntenasScreen> {
   List<dynamic> _cells = [];
   String _err = '';
   bool _busy = false;
   Position? _pos;
+  int _view = 0;
+  final List<_CellStat> _stats = [];
+  int _handovers = 0;
 
   @override
   void initState() {
@@ -61,6 +78,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
     } catch (e) {
       _err = _err.isEmpty ? '$e' : '$_err\n$e';
     }
+    await _loadAnalytics();
     if (mounted) setState(() => _busy = false);
   }
 
@@ -70,7 +88,10 @@ class _AntenasScreenState extends State<AntenasScreen> {
       final f = File('${AppPaths.base}/atlas_cells.jsonl');
       List<String> lines = [];
       if (await f.exists()) {
-        lines = (await f.readAsString()).split('\n').where((l) => l.isNotEmpty).toList();
+        lines = (await f.readAsString())
+            .split('\n')
+            .where((l) => l.isNotEmpty)
+            .toList();
         if (lines.length > 1999) lines = lines.sublist(lines.length - 1999);
       }
       lines.add(jsonEncode({
@@ -83,28 +104,123 @@ class _AntenasScreenState extends State<AntenasScreen> {
     } catch (_) {}
   }
 
+  // ---- Analitica: estadisticas por celda + centroides de torre ----
+  Future<void> _loadAnalytics() async {
+    _stats.clear();
+    _handovers = 0;
+    try {
+      final f = File('${AppPaths.base}/atlas_cells.jsonl');
+      if (!await f.exists()) return;
+      final lines =
+          (await f.readAsString()).split('\n').where((l) => l.isNotEmpty);
+      final byKey = <String, _CellStat>{};
+      final sums = <String, double>{}; // wlat, wlon, wsum
+      String? prevKey;
+      for (final line in lines) {
+        final m = jsonDecode(line);
+        final lat = (m['lat'] as num?)?.toDouble() ?? 0;
+        final lon = (m['lon'] as num?)?.toDouble() ?? 0;
+        dynamic serving;
+        for (final c in (m['cells'] as List? ?? const [])) {
+          if (c['registered'] == true) {
+            serving = c;
+            break;
+          }
+        }
+        if (serving == null) continue;
+        final id = serving['ci'] ?? serving['nci'] ?? serving['cid'];
+        if (id == null) continue;
+        final key = '${serving['type']}-$id';
+        final dbm = (serving['dbm'] as num?)?.toInt() ?? -120;
+        final st = byKey.putIfAbsent(key, () {
+          final s = _CellStat();
+          s.key = key;
+          s.label =
+              '${serving['type']} · CI $id · ${_band(serving)}';
+          s.minDbm = 0;
+          return s;
+        });
+        st.count++;
+        st.sumDbm += dbm;
+        if (dbm < st.minDbm || st.count == 1) st.minDbm = dbm;
+        if (dbm > st.maxDbm) st.maxDbm = dbm;
+        if ((m['ts'] as int? ?? 0) > st.lastTs) {
+          st.lastTs = m['ts'];
+        }
+        if (lat != 0 || lon != 0) {
+          final w = (dbm + 130.0).clamp(1.0, 60.0);
+          sums['$key.wlat'] = (sums['$key.wlat'] ?? 0) + w * lat;
+          sums['$key.wlon'] = (sums['$key.wlon'] ?? 0) + w * lon;
+          sums['$key.wsum'] = (sums['$key.wsum'] ?? 0) + w;
+        }
+        if (prevKey != null && prevKey != key) _handovers++;
+        prevKey = key;
+      }
+      for (final st in byKey.values) {
+        final wsum = sums['${st.key}.wsum'] ?? 0;
+        if (wsum > 0) {
+          st.lat = sums['${st.key}.wlat']! / wsum;
+          st.lon = sums['${st.key}.wlon']! / wsum;
+          // radio: distancia maxima al centroide (muestras)
+          double maxR = 0;
+          for (final line in lines) {
+            final m = jsonDecode(line);
+            final lat = (m['lat'] as num?)?.toDouble() ?? 0;
+            final lon = (m['lon'] as num?)?.toDouble() ?? 0;
+            if (lat == 0 && lon == 0) continue;
+            dynamic serving;
+            for (final c in (m['cells'] as List? ?? const [])) {
+              if (c['registered'] == true) {
+                serving = c;
+                break;
+              }
+            }
+            if (serving == null) continue;
+            final id = serving['ci'] ?? serving['nci'] ?? serving['cid'];
+            if (id == null) continue;
+            if ('${serving['type']}-$id' != st.key) continue;
+            final d = _distM(st.lat, st.lon, lat, lon);
+            if (d > maxR) maxR = d;
+          }
+          st.radius = maxR;
+        }
+        _stats.add(st);
+      }
+      _stats.sort((a, b) => b.count.compareTo(a.count));
+    } catch (_) {}
+  }
+
+  static double _distM(double lat1, double lon1, double lat2, double lon2) {
+    final dx = (lat2 - lat1) * 111320.0;
+    final dy = (lon2 - lon1) * 111320.0 * cos(lat1 * pi / 180.0);
+    return sqrt(dx * dx + dy * dy);
+  }
+
   static String _band(dynamic c) {
     final t = c['type']?.toString() ?? '';
-    final e = c['earfcn'] ?? c['nrarfcn'] ?? c['arfcn'];
+    final e = c['earfcn'] ?? c['nrarfcn'] ?? c['arfcn'] ?? c['uarfcn'];
     if (e == null) return '';
-    final earfcn = e as int;
+    final n = e as int;
     if (t == 'LTE') {
-      if (earfcn >= 0 && earfcn <= 599) return 'B1 (2100)';
-      if (earfcn >= 1200 && earfcn <= 1949) return 'B3 (1800)';
-      if (earfcn >= 2750 && earfcn <= 3449) return 'B7 (2600)';
-      if (earfcn >= 3450 && earfcn <= 3799) return 'B8 (900)';
-      if (earfcn >= 6150 && earfcn <= 6449) return 'B20 (800)';
-      if (earfcn >= 8040 && earfcn <= 8689) return 'B28 (700)';
-      if (earfcn >= 13100 && earfcn <= 13199) return 'B38 (2600)';
-      if (earfcn >= 36200 && earfcn <= 36349) return 'B41 (2500)';
-      if (earfcn >= 28500 && earfcn <= 29000) return 'B65';
-      return 'EARFCN $earfcn';
+      if (n >= 0 && n <= 599) return 'B1 (2100)';
+      if (n >= 1200 && n <= 1949) return 'B3 (1800)';
+      if (n >= 2750 && n <= 3449) return 'B7 (2600)';
+      if (n >= 3450 && n <= 3799) return 'B8 (900)';
+      if (n >= 6150 && n <= 6449) return 'B20 (800)';
+      if (n >= 8040 && n <= 8689) return 'B28 (700)';
+      if (n >= 13100 && n <= 13199) return 'B38 (2600)';
+      if (n >= 36200 && n <= 36349) return 'B41 (2500)';
+      return 'EARFCN $n';
     }
     if (t == 'NR') {
-      if (earfcn >= 620000 && earfcn <= 680000) return 'n78 (3500)';
-      if (earfcn >= 121100 && earfcn <= 123400) return 'n28 (700)';
-      if (earfcn >= 151600 && earfcn <= 152000) return 'n1';
-      return 'NR-ARFCN $earfcn';
+      if (n >= 620000 && n <= 680000) return 'n78 (3500)';
+      if (n >= 121100 && n <= 123400) return 'n28 (700)';
+      return 'NR-ARFCN $n';
+    }
+    if (t == 'WCDMA') {
+      if (n >= 10562 && n <= 10838) return 'U B1 (2100)';
+      if (n >= 2937 && n <= 3088) return 'U B8 (900)';
+      return 'UARFCN $n';
     }
     return '';
   }
@@ -116,20 +232,34 @@ class _AntenasScreenState extends State<AntenasScreen> {
     return Colors.redAccent;
   }
 
+  dynamic get _serving {
+    for (final c in _cells) {
+      if (c['registered'] == true) return c;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    dynamic serving;
-    for (final c in _cells) {
-      if (c['registered'] == true) {
-        serving = c;
-        break;
-      }
-    }
-    final others = _cells.where((c) => c['registered'] != true).toList();
+    final serving = _serving;
+    final others =
+        _cells.where((c) => c['registered'] != true).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Antenas'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 0, label: Text('Ahora')),
+                ButtonSegment(value: 1, label: Text('Analítica')),
+              ],
+              selected: {_view},
+              onSelectionChanged: (s) =>
+                  setState(() => _view = s.first),
+            ),
+          ),
           IconButton(
             tooltip: 'Refrescar',
             icon: _busy
@@ -142,101 +272,194 @@ class _AntenasScreenState extends State<AntenasScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (_err.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(_err,
-                  style: const TextStyle(color: Colors.redAccent)),
-            ),
-          if (serving != null)
-            Card(
-              margin: const EdgeInsets.all(12),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'SERVIDORA ${serving['type']} · ${_band(serving)}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                        'MCC/MNC: ${serving['mcc']}/${serving['mnc']} · TAC: ${serving['tac']} · CI: ${serving['ci'] ?? serving['nci'] ?? serving['cid']}'),
-                    Text(
-                        'EARFCN: ${serving['earfcn'] ?? serving['nrarfcn'] ?? serving['arfcn']} · PCI: ${serving['pci']}'),
-                    const SizedBox(height: 6),
-                    Row(children: [
-                      Expanded(
-                        child: LinearProgressIndicator(
-                          value: (((serving['dbm'] as int?) ?? -120) + 120) / 70,
-                          color: _sigColor(serving['dbm'] as int? ?? -120),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text('${serving['dbm']} dBm',
-                          style: TextStyle(
-                              color: _sigColor(
-                                  serving['dbm'] as int? ?? -120),
-                              fontWeight: FontWeight.bold)),
-                    ]),
-                  ],
-                ),
-              ),
-            ),
-          if (others.isNotEmpty)
-            Expanded(
-              child: ListView.builder(
-                itemCount: others.length,
-                itemBuilder: (_, i) {
-                  final c = others[i];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(Icons.cell_tower,
-                        size: 18,
-                        color: _sigColor(c['dbm'] as int? ?? -120)),
-                    title: Text(
-                        '${c['type']} ${_band(c)} · ${c['dbm'] ?? '?'} dBm'),
-                    subtitle: Text(
-                        'EARFCN ${c['earfcn'] ?? c['nrarfcn'] ?? c['arfcn']} · PCI ${c['pci'] ?? '-'} · TAC ${c['tac'] ?? '-'}'),
-                  );
-                },
-              ),
-            )
-          else
-            const Expanded(
-              child: Center(child: Text('Sin vecinas visibles ahora mismo')),
-            ),
-          if (_pos != null)
-            SizedBox(
-              height: 220,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCenter: LatLng(_pos!.latitude, _pos!.longitude),
-                  initialZoom: 15,
-                ),
+      body: _view == 0 ? _ahoraView(serving, others) : _analyticsView(),
+    );
+  }
+
+  Widget _ahoraView(dynamic serving, List<dynamic> others) {
+    return Column(
+      children: [
+        if (_err.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child:
+                Text(_err, style: const TextStyle(color: Colors.redAccent)),
+          ),
+        if (serving != null)
+          Card(
+            margin: const EdgeInsets.all(12),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.example.linux_container',
+                  Text(
+                    'SERVIDORA ${serving['type']} · ${_band(serving)}',
+                    style:
+                        const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  MarkerLayer(markers: [
-                    Marker(
-                      point: LatLng(_pos!.latitude, _pos!.longitude),
-                      width: 30,
-                      height: 30,
-                      child: const Icon(Icons.my_location,
-                          color: Colors.blueAccent, size: 26),
+                  const SizedBox(height: 6),
+                  Text(
+                      'MCC/MNC: ${serving['mcc']}/${serving['mnc']} · TAC: ${serving['tac']} · CI: ${serving['ci'] ?? serving['nci'] ?? serving['cid']}'),
+                  Text(
+                      'EARFCN: ${serving['earfcn'] ?? serving['nrarfcn'] ?? serving['arfcn'] ?? serving['uarfcn']} · PCI/PSC: ${serving['pci'] ?? serving['psc'] ?? '-'}'),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: (((serving['dbm'] as int?) ?? -120) +
+                                120) /
+                            70,
+                        color:
+                            _sigColor(serving['dbm'] as int? ?? -120),
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    Text('${serving['dbm']} dBm',
+                        style: TextStyle(
+                            color: _sigColor(
+                                serving['dbm'] as int? ?? -120),
+                            fontWeight: FontWeight.bold)),
                   ]),
-                  const SimpleAttributionWidget(
-                      source: Text('© OpenStreetMap')),
                 ],
               ),
             ),
+          ),
+        Expanded(
+          child: others.isEmpty
+              ? const Center(
+                  child: Text('Sin vecinas visibles ahora mismo'))
+              : ListView.builder(
+                  itemCount: others.length,
+                  itemBuilder: (_, i) {
+                    final c = others[i];
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(Icons.cell_tower,
+                          size: 18,
+                          color: _sigColor(c['dbm'] as int? ?? -120)),
+                      title: Text(
+                          '${c['type']} ${_band(c)} · ${c['dbm'] ?? '?'} dBm'),
+                      subtitle: Text(
+                          'EARFCN/UARFCN ${c['earfcn'] ?? c['nrarfcn'] ?? c['arfcn'] ?? c['uarfcn']} · PCI ${c['pci'] ?? c['psc'] ?? '-'} · TAC ${c['tac'] ?? '-'}'),
+                    );
+                  },
+                ),
+        ),
+        _mapBox(),
+      ],
+    );
+  }
+
+  Widget _analyticsView() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                '${_stats.length} celdas · $_handovers handovers',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Text('torres estimadas por señal acumulada',
+                style: TextStyle(fontSize: 10)),
+          ]),
+        ),
+        Expanded(
+          child: _stats.isEmpty
+              ? const Center(
+                  child: Text(
+                      'Sin mediciones aún: pasea con Antenas abierta'))
+              : ListView.builder(
+                  itemCount: _stats.length,
+                  itemBuilder: (_, i) {
+                    final st = _stats[i];
+                    final avg =
+                        (st.sumDbm / max(1, st.count)).round();
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(Icons.cell_tower,
+                          size: 18, color: _sigColor(avg)),
+                      title: Text(st.label,
+                          overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                          '${st.count} muestras · media $avg · min ${st.minDbm} · max ${st.maxDbm} dBm'),
+                      trailing: Text(
+                        st.radius > 0
+                            ? '~${(st.radius * 3).round()}m?'
+                            : 'sin GPS',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        _mapBox(),
+      ],
+    );
+  }
+
+  Widget _mapBox() {
+    if (_pos == null && _stats.every((s) => s.radius == 0)) {
+      return const SizedBox(
+          height: 200,
+          child: Center(child: Text('Sin posición GPS aún')));
+    }
+    final center = _pos != null
+        ? LatLng(_pos!.latitude, _pos!.longitude)
+        : LatLng(_stats.first.lat, _stats.first.lon);
+    final towers = _stats
+        .where((s) => s.radius > 0)
+        .map((s) => LatLng(s.lat, s.lon))
+        .toList();
+    final all = [center, ...towers];
+    return SizedBox(
+      height: 230,
+      child: FlutterMap(
+        options: MapOptions(
+          initialCenter: center,
+          initialZoom: towers.isEmpty ? 15 : 13,
+        ),
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.example.linux_container',
+          ),
+          CircleLayer(
+            circles: [
+              for (final s in _stats)
+                if (s.radius > 0)
+                  CircleMarker(
+                    point: LatLng(s.lat, s.lon),
+                    radius: (s.radius * 1.2 / 14).clamp(20.0, 120.0),
+                    color: Colors.red.withValues(alpha: 0.06),
+                    borderColor: Colors.red.withValues(alpha: 0.4),
+                    borderStrokeWidth: 1.5,
+                  ),
+            ],
+          ),
+          MarkerLayer(markers: [
+            if (_pos != null)
+              Marker(
+                point: center,
+                width: 30,
+                height: 30,
+                child: const Icon(Icons.my_location,
+                    color: Colors.blueAccent, size: 26),
+              ),
+            for (final t in towers)
+              Marker(
+                point: t,
+                width: 30,
+                height: 30,
+                child:
+                    const Icon(Icons.cell_tower, color: Colors.red, size: 24),
+              ),
+          ]),
+          const SimpleAttributionWidget(
+              source: Text('© OpenStreetMap')),
         ],
       ),
     );

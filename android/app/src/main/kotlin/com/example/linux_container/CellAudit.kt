@@ -6,6 +6,7 @@ import android.telephony.CellIdentityNr
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
+import android.telephony.CellInfoWcdma
 import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +32,17 @@ object CellAudit {
                         o.put("tac", ci.cellIdentity.tac)
                         o.put("pci", ci.cellIdentity.pci)
                         o.put("earfcn", ci.cellIdentity.earfcn)
+                        o.put("mcc", ci.cellIdentity.mccString ?: "")
+                        o.put("mnc", ci.cellIdentity.mncString ?: "")
+                        o.put("dbm", ci.cellSignalStrength.dbm)
+                        o.put("level", ci.cellSignalStrength.level)
+                    }
+                    is CellInfoWcdma -> {
+                        o.put("type", "WCDMA")
+                        o.put("cid", ci.cellIdentity.cid)
+                        o.put("lac", ci.cellIdentity.lac)
+                        o.put("uarfcn", ci.cellIdentity.uarfcn)
+                        o.put("psc", ci.cellIdentity.psc)
                         o.put("mcc", ci.cellIdentity.mccString ?: "")
                         o.put("mnc", ci.cellIdentity.mncString ?: "")
                         o.put("dbm", ci.cellSignalStrength.dbm)
