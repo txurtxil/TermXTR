@@ -157,6 +157,16 @@ class MainActivity : FlutterFragmentActivity() {
                 "myIp" -> {
                     result.success(TracerouteEngine.myIp())
                 }
+                "cellAudit" -> {
+                    Thread {
+                        try {
+                            val json = CellAudit.audit(this)
+                            runOnUiThread { result.success(json) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("CELL_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }

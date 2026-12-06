@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'antenas_screen.dart';
 import 'atlas_names.dart';
 import 'trace_models.dart';
 import 'trace_service.dart';
@@ -128,6 +129,14 @@ class _AtlasScreenState extends State<AtlasScreen> {
             tooltip: 'Log de diagnóstico',
             icon: const Icon(Icons.bug_report),
             onPressed: () => unawaited(_showLog()),
+          ),
+          IconButton(
+            tooltip: 'Antenas',
+            icon: const Icon(Icons.cell_tower),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const AntenasScreen())),
           ),
           IconButton(
             tooltip: 'Escanear LAN',
@@ -577,6 +586,17 @@ class _AtlasScreenState extends State<AtlasScreen> {
       res = await TraceService.scanLan(base);
     } catch (_) {}
     if (!mounted) return;
+    try {
+      final inv = await TraceService.loadInventory();
+      for (final r in res) {
+        final ip = r['ip'].toString();
+        if (!inv.containsKey(ip)) {
+          r['nuevo'] = true;
+          inv[ip] = DateTime.now().millisecondsSinceEpoch;
+        }
+      }
+      await TraceService.saveInventory(inv);
+    } catch (_) {}
     Navigator.pop(context);
     showDialog(
       context: context,
@@ -591,12 +611,26 @@ class _AtlasScreenState extends State<AtlasScreen> {
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.computer, size: 18),
-                  title: Text(
-                      r['ptr'].toString().isNotEmpty
-                          ? r['ptr'].toString()
-                          : r['ip'].toString()),
+                  title: Row(children: [
+                    Expanded(
+                      child: Text(
+                          r['ptr'].toString().isNotEmpty
+                              ? r['ptr'].toString()
+                              : r['ip'].toString(),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    if (r['nuevo'] == true)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 6),
+                        child: Chip(
+                            label: Text('NUEVO',
+                                style: TextStyle(fontSize: 9)),
+                            visualDensity: VisualDensity.compact),
+                      ),
+                  ]),
                   subtitle: Text(
-                      '${r['ip']} · puertos ${(r['ports'] as List).join(", ")}'),
+                      '${r['ip']} · puertos ${(r['ports'] as List).join(", ")}'
+                      '${r['vendor'].toString().isNotEmpty ? " · " + r['vendor'].toString() : ""}'),
                   onTap: () {
                     Navigator.pop(context);
                     final h = TraceHop(

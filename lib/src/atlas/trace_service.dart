@@ -33,6 +33,34 @@ class TraceService {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  // Auditoria celular (servidora + vecinas).
+  static Future<List<dynamic>> cellAudit() async {
+    final raw = await _ch.invokeMethod<String>('cellAudit');
+    if (raw == null) return [];
+    final d = jsonDecode(raw);
+    if (d is Map && d.containsKey('error')) throw StateError(d['error']);
+    return d as List;
+  }
+
+  // Inventario LAN para deteccion de equipos nuevos.
+  static File get _invFile => File('${AppPaths.base}/atlas_lan_inventory.json');
+
+  static Future<Map<String, int>> loadInventory() async {
+    try {
+      if (!await _invFile.exists()) return {};
+      return Map<String, int>.from(
+          jsonDecode(await _invFile.readAsString()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveInventory(Map<String, int> inv) async {
+    try {
+      await _invFile.writeAsString(jsonEncode(inv), flush: true);
+    } catch (_) {}
+  }
+
   // IP local del telefono en la red actual.
   static Future<String> myIp() async {
     try {
