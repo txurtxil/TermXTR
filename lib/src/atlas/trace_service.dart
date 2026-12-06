@@ -25,6 +25,14 @@ class TraceService {
     }
   }
 
+  // Ficha técnica: puertos abiertos + banners (solo lectura).
+  static Future<List<Map<String, dynamic>>> inspect(String ip) async {
+    final raw = await _ch.invokeMethod<String>('inspectHop', {'ip': ip});
+    if (raw == null || raw == '[]') return [];
+    final list = jsonDecode(raw) as List;
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   // Diagnóstico: últimas líneas del log en anillo nativo.
   static Future<String> getLog() async {
     try {

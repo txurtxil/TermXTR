@@ -132,6 +132,17 @@ class MainActivity : FlutterFragmentActivity() {
                         startActivityForResult(i, REQ_VPN)
                     }
                 }
+                "inspectHop" -> {
+                    val ip = call.argument<String>("ip") ?: ""
+                    Thread {
+                        try {
+                            val json = HopInspector.inspect(ip)
+                            runOnUiThread { result.success(json) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("INSPECT_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }

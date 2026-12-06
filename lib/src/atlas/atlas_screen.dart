@@ -354,16 +354,27 @@ class _AtlasScreenState extends State<AtlasScreen> {
                   'Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
               if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
               if (h.ip != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.edit, size: 18),
-                    label: const Text('Renombrar'),
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      await _renameHop(h);
-                    },
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (!h.isLan)
+                      TextButton.icon(
+                        icon: const Icon(Icons.settings_ethernet, size: 18),
+                        label: const Text('Analizar'),
+                        onPressed: () async {
+                          Navigator.pop(context);
+                          await _inspectAndShow(h);
+                        },
+                      ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit, size: 18),
+                      label: const Text('Renombrar'),
+                      onPressed: () async {
+                        Navigator.pop(context);
+                        await _renameHop(h);
+                      },
+                    ),
+                  ],
                 ),
             ]),
       ),
@@ -419,6 +430,71 @@ class _AtlasScreenState extends State<AtlasScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Traza copiada al portapapeles')));
     }
+  }
+
+  static const _svcNames = {
+    22: 'SSH', 23: 'Telnet', 53: 'DNS', 80: 'HTTP', 161: 'SNMP',
+    443: 'HTTPS', 8080: 'HTTP-alt', 8291: 'RouterOS-API', 8728: 'MikroTik'
+  };
+
+  Future<void> _inspectAndShow(TraceHop h) async {
+    showDialog(
+      context: context,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 12),
+            Text('Analizando…'),
+          ],
+        ),
+      ),
+    );
+    List<Map<String, dynamic>> res = [];
+    try {
+      res = await TraceService.inspect(h.ip!);
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pop(context);
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Puertos ${h.ip}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final r in res)
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    r['detail'].toString().isNotEmpty
+                        ? Icons.info_outline
+                        : Icons.circle,
+                    size: 16,
+                  ),
+                  title: Text(
+                      '${r['port']} · ${_svcNames[r['port']] ?? 'abierto'}'),
+                  subtitle: Text(r['detail'].toString().isEmpty
+                      ? 'abierto (sin banner)'
+                      : r['detail'].toString()),
+                ),
+              if (res.isEmpty)
+                const Text('Sin puertos abiertos detectados en 6 s.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cerrar')),
+        ],
+      ),
+    );
   }
 
   Future<void> _showLog() async {
