@@ -4,53 +4,35 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// v2.65.0 Atlas Toolbox - lanzador nativo: libxtrlauncher.so hace
-// execve del shim con argv[0]="busybox" (el multi-call de busybox
-// exige prefijo "busybox" en argv[0]; ProcessBuilder no lo permite).
+// v2.67.0 Atlas Toolbox - doble motor: 1) busybox Bionic embebido;
+// 2) fallback a toybox/sh del SISTEMA (binarios compilados por el OEM
+// para este dispositivo: ISA/BTI/alineacion siempre correctas).
+// La sonda decide una sola vez; si el busybox SIGILLea -> toybox.
 
 object Toolbox {
     @Volatile
-    private var ready = false
+    private var probed = false
+
+    @Volatile
+    private var busyboxOk = false
 
     private fun dir(context: Context): String =
         context.applicationInfo.nativeLibraryDir
 
-    private fun busybox(context: Context): File =
-        File(dir(context), "libbusybox.so")
+    fun engine(): String =
+        if (busyboxOk) "busybox embebido" else "toybox del sistema"
 
-    private fun launcher(context: Context): File =
-        File(dir(context), "libxtrlauncher.so")
-
-    private fun ensure(context: Context): Boolean {
-        if (ready) return true
+    private fun runRaw(
+        context: Context,
+        prog: String,
+        args: List<String>,
+        env: Map<String, String>
+    ): String {
         return try {
-            val ok = busybox(context).exists() && launcher(context).exists()
-            if (ok) {
-                busybox(context).setExecutable(true)
-                launcher(context).setExecutable(true)
-                File(dir(context), "libbusyboxapplets.so").setExecutable(true)
-                File(dir(context), "libandroid-selinux.so").setExecutable(true)
-                File(dir(context), "libpcre2-8.so").setExecutable(true)
-                ready = true
-            }
-            ok
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    fun run(context: Context, cmd: String): String {
-        if (!ensure(context)) return "ERR: launcher o busybox no instalados"
-        return try {
-            val pb = ProcessBuilder(
-                launcher(context).absolutePath,
-                busybox(context).absolutePath,
-                cmd
-            )
+            val pb = ProcessBuilder(prog, *args.toTypedArray())
                 .redirectErrorStream(true)
                 .directory(File(dir(context)))
-            pb.environment()["LD_LIBRARY_PATH"] = dir(context)
-            pb.environment()["PATH"] = dir(context)
+            pb.environment().putAll(env)
             pb.environment()["HOME"] = context.filesDir.absolutePath
             val p = pb.start()
             val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
@@ -60,5 +42,42 @@ object Toolbox {
         } catch (e: Exception) {
             "ERR: ${e.message}"
         }
+    }
+
+    private fun runBusybox(context: Context, cmd: String): String {
+        val d = dir(context)
+        File(d, "libbusybox.so").setExecutable(true)
+        File(d, "libxtrlauncher.so").setExecutable(true)
+        return runRaw(
+            context,
+            File(d, "libxtrlauncher.so").absolutePath,
+            listOf(File(d, "libbusybox.so").absolutePath, cmd),
+            mapOf(
+                "LD_LIBRARY_PATH" to d,
+                "PATH" to d
+            )
+        )
+    }
+
+    private fun runSh(context: Context, cmd: String): String {
+        return runRaw(
+            context,
+            "/system/bin/sh",
+            listOf("-c", cmd),
+            mapOf(
+                "PATH" to "/system/bin:/system/xbin:/product/bin:" +
+                        (System.getenv("PATH") ?: "")
+            )
+        )
+    }
+
+    fun run(context: Context, cmd: String): String {
+        if (!probed) {
+            probed = true
+            val t = runBusybox(context, "echo OK")
+            busyboxOk = t.startsWith("rc=0") && "OK" in t
+        }
+        return if (busyboxOk) runBusybox(context, cmd)
+        else runSh(context, cmd)
     }
 }
