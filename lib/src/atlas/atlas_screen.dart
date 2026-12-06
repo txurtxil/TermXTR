@@ -1,6 +1,7 @@
 // lib/src/atlas/atlas_screen.dart
-// v2.45.0 Atlas - mapa de la ruta WAN: traceroute local (VpnService sin
-// root), geo sin clave, historial con deteccion de cambio de ruta.
+// v2.48.0 Atlas - mapa de ruta WAN con nombres de saltos (router,
+// operadores por AS), segmentos coloreados por latencia, marcadores de
+// inicio/destino y resumen estilo AS path.
 
 import 'dart:async';
 
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'atlas_names.dart';
 import 'trace_models.dart';
 import 'trace_service.dart';
 
@@ -22,6 +24,8 @@ class _AtlasScreenState extends State<AtlasScreen> {
   final _mapCtrl = MapController();
   List<TraceHop> _hops = [];
   List<Trace> _history = [];
+  Map<String, String> _names = {};
+  String _asPath = '';
   bool _tracing = false;
   String? _error;
   bool _routeChanged = false;
@@ -46,12 +50,11 @@ class _AtlasScreenState extends State<AtlasScreen> {
       _routeChanged = false;
     });
     try {
-      final consent = await TraceService.ensureVpnConsent();
-      if (!consent) throw StateError('Sin consentimiento VPN');
       final hops = await TraceService.trace(target);
       await TraceService.geocode(hops);
-      final t =
-          Trace(ts: DateTime.now(), target: target, hops: hops);
+      final names = await AtlasNames.resolveAll(hops);
+      final asPath = await AtlasNames.asPath(hops, names);
+      final t = Trace(ts: DateTime.now(), target: target, hops: hops);
       if (_history.isNotEmpty && _history.first.signature != t.signature) {
         _routeChanged = true;
       }
@@ -61,6 +64,8 @@ class _AtlasScreenState extends State<AtlasScreen> {
       setState(() {
         _hops = hops;
         _history = hist;
+        _names = names;
+        _asPath = asPath;
       });
       _fitMap();
     } catch (e) {
@@ -71,7 +76,8 @@ class _AtlasScreenState extends State<AtlasScreen> {
   }
 
   void _fitMap() {
-    final pts = _hops.where((h) => h.hasCoords).map((h) => LatLng(h.lat!, h.lon!)).toList();
+    final pts =
+        _hops.where((h) => h.hasCoords).map((h) => LatLng(h.lat!, h.lon!)).toList();
     if (pts.isEmpty) return;
     if (pts.length == 1) {
       _mapCtrl.move(pts.first, 10);
@@ -81,9 +87,22 @@ class _AtlasScreenState extends State<AtlasScreen> {
     }
   }
 
+  List<TraceHop> get _geoHops =>
+      _hops.where((h) => h.hasCoords).toList(growable: false);
+
+  Color _latColor(TraceHop h) {
+    final ms = h.ms;
+    if (ms == null) return Colors.grey;
+    if (ms < 30) return Colors.green;
+    if (ms < 80) return Colors.lightGreen;
+    if (ms < 150) return Colors.amber;
+    return Colors.redAccent;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pts = _hops.where((h) => h.hasCoords).map((h) => LatLng(h.lat!, h.lon!)).toList();
+    final geo = _geoHops;
+    final pts = geo.map((h) => LatLng(h.lat!, h.lon!)).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Atlas — ruta WAN'),
@@ -152,6 +171,16 @@ class _AtlasScreenState extends State<AtlasScreen> {
               child: const Text(
                   '⚠ La ruta ha cambiado respecto a la traza anterior'),
             ),
+          if (_asPath.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Ruta: $_asPath',
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ),
           Expanded(
             child: FlutterMap(
               mapController: _mapCtrl,
@@ -165,44 +194,58 @@ class _AtlasScreenState extends State<AtlasScreen> {
                   userAgentPackageName: 'com.example.linux_container',
                 ),
                 if (pts.length >= 2)
-                  PolylineLayer(polylines: [
-                    Polyline(points: pts, strokeWidth: 3, color: Colors.blueAccent),
-                  ]),
+                  PolylineLayer(
+                    polylines: [
+                      for (var i = 1; i < pts.length; i++)
+                        Polyline(
+                          points: [pts[i - 1], pts[i]],
+                          strokeWidth: 4,
+                          color: _latColor(geo[i]),
+                        ),
+                    ],
+                  ),
                 MarkerLayer(
                   markers: [
-                    for (final h in _hops)
-                      if (h.hasCoords)
-                        Marker(
-                          point: LatLng(h.lat!, h.lon!),
-                          width: 30,
-                          height: 30,
-                          child: GestureDetector(
-                            onTap: () => _showHop(h),
-                            child: CircleAvatar(
-                              radius: 13,
-                              backgroundColor: h.isLan
-                                  ? Colors.green
-                                  : Colors.blueAccent,
-                              child: Text('${h.hop}',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 11)),
-                            ),
-                          ),
+                    for (var i = 0; i < geo.length; i++)
+                      Marker(
+                        point: pts[i],
+                        width: 32,
+                        height: 32,
+                        child: GestureDetector(
+                          onTap: () => _showHop(geo[i]),
+                          child: i == 0
+                              ? const Icon(Icons.home,
+                                  color: Colors.green, size: 28)
+                              : (i == geo.length - 1
+                                  ? const Icon(Icons.flag,
+                                      color: Colors.redAccent, size: 28)
+                                  : CircleAvatar(
+                                      radius: 13,
+                                      backgroundColor: _latColor(geo[i]),
+                                      child: Text('${geo[i].hop}',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11)),
+                                    )),
                         ),
+                      ),
                   ],
                 ),
-                const SimpleAttributionWidget(source: Text('© OpenStreetMap')),
+                const SimpleAttributionWidget(
+                    source: Text('© OpenStreetMap')),
               ],
             ),
           ),
           if (_hops.isNotEmpty)
             SizedBox(
-              height: 180,
+              height: 190,
               child: ListView.builder(
                 itemCount: _hops.length,
                 itemBuilder: (_, i) {
                   final h = _hops[i];
-                  final name = h.ptr ?? h.ip ?? 'sin respuesta';
+                  final name = h.ip != null
+                      ? (_names[h.ip] ?? h.ip!)
+                      : 'sin respuesta';
                   final place = [
                     if (h.city != null && h.city!.isNotEmpty) h.city,
                     if (h.country != null && h.country!.isNotEmpty) h.country,
@@ -217,15 +260,17 @@ class _AtlasScreenState extends State<AtlasScreen> {
                       radius: 12,
                       backgroundColor: h.ip == null
                           ? Colors.grey
-                          : (h.isLan ? Colors.green : Colors.blueAccent),
+                          : _latColor(h),
                       child: Text('${h.hop}',
                           style: const TextStyle(
                               color: Colors.white, fontSize: 10)),
                     ),
                     title: Text(name, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                      [place, extra].where((s) => s.isNotEmpty).join('\n'),
-                      maxLines: 2,
+                      [h.ptr ?? h.ip ?? '', place, extra]
+                          .where((s) => s.isNotEmpty)
+                          .join('\n'),
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: Text(h.ms != null ? '${h.ms} ms' : '—'),
@@ -240,23 +285,70 @@ class _AtlasScreenState extends State<AtlasScreen> {
   }
 
   void _showHop(TraceHop h) {
+    final name = h.ip != null ? (_names[h.ip] ?? h.ip!) : 'sin respuesta';
     showModalBottomSheet(
       context: context,
       builder: (_) => Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Salto ${h.hop}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 8),
-          Text('IP: ${h.ip ?? '—'}'),
-          Text('DNS inverso: ${h.ptr ?? '—'}'),
-          Text('Latencia: ${h.ms != null ? '${h.ms} ms' : '—'}'),
-          Text('Operador: ${h.isp ?? '—'}'),
-          Text('ASN: ${h.as ?? '—'}'),
-          Text('Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
-          if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
-        ]),
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Salto ${h.hop} — $name',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 8),
+              Text('IP: ${h.ip ?? '—'}'),
+              Text('DNS inverso: ${h.ptr ?? '—'}'),
+              Text('Latencia: ${h.ms != null ? '${h.ms} ms' : '—'}'),
+              Text('Operador: ${h.isp ?? '—'}'),
+              Text('ASN: ${h.as ?? '—'}'),
+              Text(
+                  'Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
+              if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
+              if (h.ip != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.edit, size: 18),
+                    label: const Text('Renombrar'),
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      await _renameHop(h);
+                    },
+                  ),
+                ),
+            ]),
       ),
     );
+  }
+
+  Future<void> _renameHop(TraceHop h) async {
+    final ctrl = TextEditingController(text: _names[h.ip] ?? '');
+    final r = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Renombrar ${h.ip}'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(labelText: 'Nombre'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (r == null || h.ip == null) return;
+    await AtlasNames.setAlias(h.ip!, r.isEmpty ? null : r);
+    _names = await AtlasNames.resolveAll(_hops);
+    _asPath = await AtlasNames.asPath(_hops, _names);
+    if (mounted) setState(() {});
   }
 
   Future<void> _showLog() async {
@@ -291,14 +383,24 @@ class _AtlasScreenState extends State<AtlasScreen> {
           return ListTile(
             dense: true,
             leading: const Icon(Icons.route),
-            title: Text('${t.target} — ${t.ts.toLocal()}'.substring(0,
-                ('${t.target} — ${t.ts.toLocal()}').length > 40
-                    ? 40
-                    : '${t.target} — ${t.ts.toLocal()}'.length)),
-            subtitle: Text('${t.hops.length} saltos${changed ? ' · ruta cambiada' : ''}'),
-            onTap: () {
+            title: Text(
+                '${t.target} — ${t.ts.toLocal()}'.substring(
+                    0,
+                    ('${t.target} — ${t.ts.toLocal()}').length > 42
+                        ? 42
+                        : '${t.target} — ${t.ts.toLocal()}'.length)),
+            subtitle: Text(
+                '${t.hops.length} saltos${changed ? ' · ruta cambiada' : ''}'),
+            onTap: () async {
               Navigator.pop(context);
-              setState(() => _hops = t.hops);
+              final names = await AtlasNames.resolveAll(t.hops);
+              final asPath = await AtlasNames.asPath(t.hops, names);
+              if (!mounted) return;
+              setState(() {
+                _hops = t.hops;
+                _names = names;
+                _asPath = asPath;
+              });
               _fitMap();
             },
           );
