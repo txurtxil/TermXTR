@@ -4,11 +4,11 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// v2.63.0 Atlas Toolbox - busybox Bionic, despacho correcto de applets:
-// argv[0] debe contener "busybox" o el multi-call no encuentra applets
-// (rc=127 "applet not found"). Se crea un symlink "busybox" en filesDir
-// apuntando al binario de nativeLibraryDir (noexec se evalua en el
-// destino del symlink, que si es ejecutable).
+// v2.64.0 Atlas Toolbox - sin symlinks: el SHIM se llama libbusybox.so
+// (argv[0] contiene "busybox" -> multi-call correcto) y la libreria de
+// applets viaja como libbusyboxapplets.so (DT_NEEDED parcheado, 20
+// bytes). Todo en nativeLibraryDir (ejecutable); files/ es noexec y
+// bloquea tambien a sus symlinks.
 
 object Toolbox {
     @Volatile
@@ -17,23 +17,20 @@ object Toolbox {
     private fun dir(context: Context): String =
         context.applicationInfo.nativeLibraryDir
 
-    private fun link(context: Context): File =
-        File(context.filesDir, "toolbox/busybox")
+    private fun bin(context: Context): File =
+        File(dir(context), "libbusybox.so")
 
     private fun ensure(context: Context): File? {
-        if (ready) return link(context)
+        if (ready) return bin(context)
         return try {
-            val real = File(dir(context), "libtbbx.so")
-            val l = link(context)
-            l.parentFile?.mkdirs()
-            if (!l.exists()) {
-                java.nio.file.Files.createSymbolicLink(
-                    l.toPath(), real.toPath()
-                )
-            }
-            if (l.exists() || l.canonicalFile.exists()) {
+            val b = bin(context)
+            if (b.exists()) {
+                b.setExecutable(true)
+                File(dir(context), "libbusyboxapplets.so").setExecutable(true)
+                File(dir(context), "libandroid-selinux.so").setExecutable(true)
+                File(dir(context), "libpcre2-8.so").setExecutable(true)
                 ready = true
-                l
+                b
             } else {
                 null
             }
@@ -42,15 +39,14 @@ object Toolbox {
         }
     }
 
-    // Devuelve "rc=<codigo>\n<salida>".
     fun run(context: Context, cmd: String): String {
-        val l = ensure(context) ?: return "ERR: symlink busybox no creado"
+        val b = ensure(context) ?: return "ERR: libbusybox.so no instalado"
         return try {
-            val pb = ProcessBuilder(l.absolutePath, "sh", "-c", cmd)
+            val pb = ProcessBuilder(b.absolutePath, "sh", "-c", cmd)
                 .redirectErrorStream(true)
                 .directory(File(dir(context)))
             pb.environment()["LD_LIBRARY_PATH"] = dir(context)
-            pb.environment()["PATH"] = l.parent + ":" + dir(context)
+            pb.environment()["PATH"] = dir(context)
             pb.environment()["HOME"] = context.filesDir.absolutePath
             val p = pb.start()
             val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
