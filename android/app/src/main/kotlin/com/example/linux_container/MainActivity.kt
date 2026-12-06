@@ -167,6 +167,17 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }.start()
                 }
+                "toolbox" -> {
+                    val cmd = call.argument<String>("cmd") ?: ""
+                    Thread {
+                        try {
+                            val out = Toolbox.run(this, cmd)
+                            runOnUiThread { result.success(out) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("TB_ERROR", e.message, null) }
+                        }
+                    }.start()
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }

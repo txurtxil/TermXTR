@@ -11,6 +11,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'antenas_screen.dart';
+import 'report.dart';
 import 'atlas_names.dart';
 import 'trace_models.dart';
 import 'trace_service.dart';
@@ -521,6 +522,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
     } catch (_) {}
     if (!mounted) return;
     _inspected[h.ip!] = res;
+    await TraceService.upsertInspection(h.ip!, res);
     Navigator.pop(context);
     showDialog(
       context: context,
@@ -605,6 +607,12 @@ class _AtlasScreenState extends State<AtlasScreen> {
           () => _showHistory()),
       (Icons.bug_report, 'Diagnóstico', 'Log XTRATLAS en anillo',
           () => unawaited(_showLog())),
+      (
+        Icons.picture_as_pdf,
+        'Informes',
+        'PDF del estado de red (WAN/LAN/antenas/inspector) y compartir',
+        () => unawaited(_reportAndShare())
+      ),
     ];
     return GridView.count(
       crossAxisCount: 2,
@@ -667,6 +675,55 @@ class _AtlasScreenState extends State<AtlasScreen> {
     await _inspectAndShow(TraceHop(hop: 0, ip: ip));
   }
 
+  static const _oui = {
+    '00:50:56': 'VMware', '00:0c:29': 'VMware', '00:05:69': 'VMware',
+    '52:54:00': 'QEMU/KVM', '08:00:27': 'VirtualBox', '00:15:5d': 'Hyper-V',
+    'b8:27:eb': 'Raspberry Pi', 'dc:a6:32': 'Raspberry Pi',
+    'e4:5f:01': 'Raspberry Pi', 'd8:3a:dd': 'Raspberry Pi',
+    '84:f3:eb': 'Espressif', '3c:71:bf': 'Espressif', '8c:aa:b5': 'Espressif',
+    '24:6f:28': 'Espressif', 'a4:cf:12': 'Espressif',
+    '64:09:80': 'Xiaomi', '78:02:f8': 'Xiaomi', '9c:99:a0': 'Xiaomi',
+    '50:8f:4c': 'Xiaomi', '28:e3:1f': 'Xiaomi',
+    '50:c7:bf': 'TP-Link', '84:16:f9': 'TP-Link', '5c:63:bf': 'TP-Link',
+    '9c:a6:15': 'TP-Link',
+    '20:e5:2a': 'Netgear', 'a0:04:60': 'Netgear',
+    '84:1b:5e': 'Netgear', '28:c6:8e': 'Netgear',
+    '00:e0:4c': 'Realtek'
+  };
+
+  static String _ouiVendor(String mac) {
+    if (mac.length < 8) return '';
+    return _oui[mac.substring(0, 8)] ?? '';
+  }
+
+  Future<void> _reportAndShare() async {
+    showDialog(
+      context: context,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 12),
+          Text('Generando informe…'),
+        ]),
+      ),
+    );
+    try {
+      final pdf = await atlasReportPdf(myIp: _myIp);
+      if (!mounted) return;
+      Navigator.pop(context);
+      await shareReport(pdf);
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Informe fallo: $e')));
+      }
+    }
+  }
+
   Future<void> _scanLan() async {
     // subred del telefono: del primer salto (router) o fallback
     final base = _hops.isNotEmpty && _hops.first.ip != null
@@ -701,6 +758,23 @@ class _AtlasScreenState extends State<AtlasScreen> {
       }
       await TraceService.saveInventory(inv);
     } catch (_) {}
+    try {
+      final neigh = await TraceService.toolboxRun('ip neigh');
+      for (final r in res) {
+        for (final line in neigh.split('\n')) {
+          if (line.startsWith(r['ip'].toString() + ' ')) {
+            final m = RegExp(r'([0-9a-f]{2}:){5}[0-9a-f]{2}',
+                    caseSensitive: false)
+                .firstMatch(line);
+            if (m != null) {
+              r['mac'] = m.group(0)!.toLowerCase();
+              r['vendor'] = _ouiVendor(r['mac']);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    await TraceService.appendSweep(base, res);
     Navigator.pop(context);
     showDialog(
       context: context,

@@ -33,6 +33,51 @@ class TraceService {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  // Linux ARM embebido (busybox): ejecuta comando, devuelve stdout.
+  static Future<String> toolboxRun(String cmd) async {
+    try {
+      return await _ch.invokeMethod<String>('toolbox', {'cmd': cmd}) ??
+          '(sin salida)';
+    } catch (e) {
+      return 'ERR: $e';
+    }
+  }
+
+  // Historial de barridos LAN (atlas_sweeps.json, tope 50).
+  static File get _sweepsFile => File('${AppPaths.base}/atlas_sweeps.json');
+
+  static Future<void> appendSweep(String base, List devices) async {
+    try {
+      List<dynamic> all = [];
+      if (await _sweepsFile.exists()) {
+        all = jsonDecode(await _sweepsFile.readAsString()) as List;
+      }
+      all.insert(0, {
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'base': base,
+        'devices': devices,
+      });
+      await _sweepsFile.writeAsString(
+          jsonEncode(all.take(50).toList()), flush: true);
+    } catch (_) {}
+  }
+
+  // Inspecciones por IP (atlas_inspections.json).
+  static File get _insFile =>
+      File('${AppPaths.base}/atlas_inspections.json');
+
+  static Future<void> upsertInspection(String ip, List ports) async {
+    try {
+      Map<String, dynamic> all = {};
+      if (await _insFile.exists()) {
+        all = Map<String, dynamic>.from(
+            jsonDecode(await _insFile.readAsString()));
+      }
+      all[ip] = {'ts': DateTime.now().millisecondsSinceEpoch, 'ports': ports};
+      await _insFile.writeAsString(jsonEncode(all), flush: true);
+    } catch (_) {}
+  }
+
   // Auditoria celular (servidora + vecinas).
   static Future<List<dynamic>> cellAudit() async {
     final raw = await _ch.invokeMethod<String>('cellAudit');
