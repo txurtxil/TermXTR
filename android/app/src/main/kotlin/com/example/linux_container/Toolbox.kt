@@ -4,11 +4,9 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// v2.64.0 Atlas Toolbox - sin symlinks: el SHIM se llama libbusybox.so
-// (argv[0] contiene "busybox" -> multi-call correcto) y la libreria de
-// applets viaja como libbusyboxapplets.so (DT_NEEDED parcheado, 20
-// bytes). Todo en nativeLibraryDir (ejecutable); files/ es noexec y
-// bloquea tambien a sus symlinks.
+// v2.65.0 Atlas Toolbox - lanzador nativo: libxtrlauncher.so hace
+// execve del shim con argv[0]="busybox" (el multi-call de busybox
+// exige prefijo "busybox" en argv[0]; ProcessBuilder no lo permite).
 
 object Toolbox {
     @Volatile
@@ -17,32 +15,38 @@ object Toolbox {
     private fun dir(context: Context): String =
         context.applicationInfo.nativeLibraryDir
 
-    private fun bin(context: Context): File =
+    private fun busybox(context: Context): File =
         File(dir(context), "libbusybox.so")
 
-    private fun ensure(context: Context): File? {
-        if (ready) return bin(context)
+    private fun launcher(context: Context): File =
+        File(dir(context), "libxtrlauncher.so")
+
+    private fun ensure(context: Context): Boolean {
+        if (ready) return true
         return try {
-            val b = bin(context)
-            if (b.exists()) {
-                b.setExecutable(true)
+            val ok = busybox(context).exists() && launcher(context).exists()
+            if (ok) {
+                busybox(context).setExecutable(true)
+                launcher(context).setExecutable(true)
                 File(dir(context), "libbusyboxapplets.so").setExecutable(true)
                 File(dir(context), "libandroid-selinux.so").setExecutable(true)
                 File(dir(context), "libpcre2-8.so").setExecutable(true)
                 ready = true
-                b
-            } else {
-                null
             }
+            ok
         } catch (e: Exception) {
-            null
+            false
         }
     }
 
     fun run(context: Context, cmd: String): String {
-        val b = ensure(context) ?: return "ERR: libbusybox.so no instalado"
+        if (!ensure(context)) return "ERR: launcher o busybox no instalados"
         return try {
-            val pb = ProcessBuilder(b.absolutePath, "sh", "-c", cmd)
+            val pb = ProcessBuilder(
+                launcher(context).absolutePath,
+                busybox(context).absolutePath,
+                cmd
+            )
                 .redirectErrorStream(true)
                 .directory(File(dir(context)))
             pb.environment()["LD_LIBRARY_PATH"] = dir(context)
