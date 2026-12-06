@@ -12,6 +12,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'route_models.dart';
 
 import '../storage/app_paths.dart';
 import 'trace_service.dart';
@@ -33,6 +36,7 @@ class _CellStat {
   double lat = 0;
   double lon = 0;
   double radius = 0;
+  int rawId = 0;
 }
 
 class _AntenasScreenState extends State<AntenasScreen> {
@@ -43,6 +47,9 @@ class _AntenasScreenState extends State<AntenasScreen> {
   int _view = 0;
   final List<_CellStat> _stats = [];
   int _handovers = 0;
+  bool _recording = false;
+  Timer? _recTimer;
+  final List<RoutePoint> _routePts = [];
 
   @override
   void initState() {
@@ -141,6 +148,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
           return s;
         });
         st.count++;
+        st.rawId = id as int;
         st.sumDbm += dbm;
         if (dbm < st.minDbm || st.count == 1) st.minDbm = dbm;
         if (dbm > st.maxDbm) st.maxDbm = dbm;
@@ -259,6 +267,12 @@ class _AntenasScreenState extends State<AntenasScreen> {
               onSelectionChanged: (s) =>
                   setState(() => _view = s.first),
             ),
+          ),
+          IconButton(
+            tooltip: _recording ? 'Parar y exportar ruta' : 'Grabar ruta (GPS+celda)',
+            icon: Icon(_recording ? Icons.stop : Icons.fiber_manual_record,
+                color: _recording ? Colors.red : null),
+            onPressed: () => unawaited(_toggleRecording()),
           ),
           IconButton(
             tooltip: 'Refrescar',
@@ -386,6 +400,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
                           overflow: TextOverflow.ellipsis),
                       subtitle: Text(
                           '${st.count} muestras · media $avg · min ${st.minDbm} · max ${st.maxDbm} dBm'),
+                      onTap: () => _cellDetail(st),
                       trailing: Text(
                         st.radius > 0
                             ? '±\${st.radius.round()}m'
@@ -398,6 +413,110 @@ class _AntenasScreenState extends State<AntenasScreen> {
         ),
         _mapBox(),
       ],
+    );
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_recording) {
+      await _stopRecording();
+    } else {
+      await _startRecording();
+    }
+  }
+
+  Future<void> _startRecording() async {
+    var p = await Geolocator.checkPermission();
+    if (p == LocationPermission.denied) {
+      p = await Geolocator.requestPermission();
+    }
+    if (p == LocationPermission.denied ||
+        p == LocationPermission.deniedForever) {
+      setState(() => _err = 'Sin permiso de ubicacion');
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _routePts.clear();
+      _err = '';
+    });
+    _recTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => unawaited(_recTick()));
+  }
+
+  Future<void> _recTick() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high);
+      final cells = await TraceService.cellAudit();
+      dynamic serving;
+      for (final c in cells) {
+        if (c['registered'] == true) {
+          serving = c;
+          break;
+        }
+      }
+      final key = serving == null
+          ? '-'
+          : '${serving['type']}-${serving['ci'] ?? serving['nci'] ?? serving['cid']}';
+      final dbm = (serving?['dbm'] as num?)?.toInt() ?? -120;
+      _routePts.add(RoutePoint(
+          lat: pos.latitude,
+          lon: pos.longitude,
+          ts: DateTime.now().millisecondsSinceEpoch,
+          cellKey: key,
+          dbm: dbm));
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _stopRecording() async {
+    _recTimer?.cancel();
+    setState(() => _recording = false);
+    if (_routePts.length < 2) {
+      setState(() => _err = 'Ruta corta (<2 puntos)');
+      return;
+    }
+    final name = 'ruta_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      final dir = Directory('${AppPaths.base}/atlas_routes');
+      await dir.create(recursive: true);
+      await File('${dir.path}/$name.json').writeAsString(
+          jsonEncode(_routePts.map((p) => p.toJson()).toList()),
+          flush: true);
+      final gpxF = File('${dir.path}/$name.gpx');
+      await gpxF.writeAsString(buildGpx(name, _routePts), flush: true);
+      await Share.shareXFiles([XFile(gpxF.path)], subject: 'Ruta Atlas $name');
+    } catch (e) {
+      setState(() => _err = 'Guardar ruta: $e');
+    }
+  }
+
+  void _cellDetail(_CellStat st) {
+    final isLte = st.label.startsWith('LTE');
+    final enb = isLte && st.rawId > 0 ? (st.rawId >> 8) : 0;
+    final sector = isLte && st.rawId > 0 ? (st.rawId & 0xff) : 0;
+    final avg = (st.sumDbm / (st.count < 1 ? 1 : st.count)).round();
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(st.label,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          Text('Muestras: ${st.count} · media $avg dBm (min ${st.minDbm} · max ${st.maxDbm})'),
+          if (enb > 0)
+            Text('eNB: $enb · sector: $sector (derivado de CI ${st.rawId})'),
+          Text(st.radius > 0
+              ? 'Estimada en ${st.lat.toStringAsFixed(5)}, ${st.lon.toStringAsFixed(5)} (±${st.radius.round()} m)'
+              : 'Sin estimacion de posicion aun (muestras sin GPS)'),
+          Text('Ultima vez vista: ${DateTime.fromMillisecondsSinceEpoch(st.lastTs).toLocal()}'),
+          const SizedBox(height: 6),
+          const Text(
+              'El modelo de antena no lo expone la red: lo identificable es eNB/sector/banda/PCI y su posicion estimada por tus propias mediciones.',
+              style: TextStyle(fontSize: 11)),
+        ]),
+      ),
     );
   }
 
@@ -427,6 +546,18 @@ class _AntenasScreenState extends State<AntenasScreen> {
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.example.linux_container',
           ),
+          if (_routePts.length >= 2)
+            PolylineLayer(polylines: [
+              for (var i = 1; i < _routePts.length; i++)
+                Polyline(
+                  points: [
+                    LatLng(_routePts[i - 1].lat, _routePts[i - 1].lon),
+                    LatLng(_routePts[i].lat, _routePts[i].lon)
+                  ],
+                  strokeWidth: 5,
+                  color: _sigColor(_routePts[i].dbm),
+                ),
+            ]),
           CircleLayer(
             circles: [
               for (final s in _stats)
