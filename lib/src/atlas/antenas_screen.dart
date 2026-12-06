@@ -9,6 +9,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'report.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -119,7 +121,26 @@ class _AntenasScreenState extends State<AntenasScreen> {
   }
 
   // ---- Analitica: estadisticas por celda + centroides de torre ----
+  Future<void> _maybeWeeklyReport() async {
+    if (_cells.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt('lastWeeklyReport') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - last < 7 * 24 * 3600 * 1000) return;
+      final myIp = await TraceService.myIp();
+      final f = await atlasReportPdf(myIp: myIp);
+      await prefs.setInt('lastWeeklyReport', now);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Informe semanal generado: ${f.path.split('/').last}')),
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<void> _loadAnalytics() async {
+    _maybeWeeklyReport();
     _stats.clear();
     _handovers = 0;
     try {

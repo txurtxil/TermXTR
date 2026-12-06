@@ -15,6 +15,7 @@ import 'terminal_keybar.dart';
 import 'terminal_aliases.dart';
 import '../atlas/atlas_screen.dart';
 import '../atlas/antenas_screen.dart';
+import '../atlas/linux_screen.dart';
 import 'terminal_session.dart';
 import 'keybar_config.dart';
 import 'keybar_settings_screen.dart';
@@ -699,6 +700,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
               _toolShortcut(Icons.route, 'Ruta WAN', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(initialView: 1)))),
               _toolShortcut(Icons.wifi_tethering, 'Escanear LAN', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(autoOpen: 'scan')))),
               _toolShortcut(Icons.settings_ethernet, 'Inspector', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AtlasScreen(autoOpen: 'inspector')))),
+              _toolShortcut(Icons.terminal, 'Sistema', () => Navigator.push(context, MaterialPageRoute(builder: (_) => LinuxScreen()))),
             ],
           ),
         ],
