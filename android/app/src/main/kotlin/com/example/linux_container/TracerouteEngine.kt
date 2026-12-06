@@ -64,6 +64,17 @@ object TracerouteEngine {
         return arr.toString()
     }
 
+    fun myIp(): String {
+        return try {
+            java.net.DatagramSocket().use { d ->
+                d.connect(InetAddress.getByName("1.1.1.1"), 53)
+                d.localAddress.hostAddress ?: ""
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     private fun reversePtr(ip: String): String? {
         return try {
             val parts = ip.split(".")

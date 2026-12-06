@@ -154,6 +154,9 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }.start()
                 }
+                "myIp" -> {
+                    result.success(TracerouteEngine.myIp())
+                }
                 "getLog" -> {
                     result.success(AtlasLog.dump())
                 }

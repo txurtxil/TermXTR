@@ -33,6 +33,15 @@ class TraceService {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  // IP local del telefono en la red actual.
+  static Future<String> myIp() async {
+    try {
+      return await _ch.invokeMethod<String>('myIp') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   // Ficha técnica: puertos abiertos + banners (solo lectura).
   static Future<List<Map<String, dynamic>>> inspect(String ip) async {
     final raw = await _ch.invokeMethod<String>('inspectHop', {'ip': ip});

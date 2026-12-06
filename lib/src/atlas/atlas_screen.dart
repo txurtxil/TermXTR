@@ -32,6 +32,8 @@ class _AtlasScreenState extends State<AtlasScreen> {
   bool _tracing = false;
   String? _error;
   bool _routeChanged = false;
+  bool _lanWarn = false;
+  String _myIp = '';
 
   @override
   void initState() {
@@ -41,6 +43,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
 
   Future<void> _load() async {
     _history = await TraceService.loadHistory();
+    _myIp = await TraceService.myIp();
     if (mounted) setState(() {});
   }
 
@@ -51,12 +54,23 @@ class _AtlasScreenState extends State<AtlasScreen> {
       _tracing = true;
       _error = null;
       _routeChanged = false;
+      _lanWarn = false;
     });
     try {
       final hops = await TraceService.trace(target);
       await TraceService.geocode(hops);
       final names = await AtlasNames.resolveAll(hops);
       final asPath = await AtlasNames.asPath(hops, names);
+      if (_myIp.isNotEmpty &&
+          _myIp.split('.').length == 4 &&
+          target.split('.').length == 4) {
+        final sameNet = _myIp.split('.').take(3).join('.') ==
+            target.split('.').take(3).join('.');
+        final direct = hops.isNotEmpty && hops.first.ip == target;
+        _lanWarn = sameNet && !direct;
+      } else {
+        _lanWarn = false;
+      }
       final t = Trace(ts: DateTime.now(), target: target, hops: hops);
       if (_history.isNotEmpty && _history.first.signature != t.signature) {
         _routeChanged = true;
@@ -223,6 +237,24 @@ class _AtlasScreenState extends State<AtlasScreen> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
+            ),
+          if (_myIp.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Este móvil: $_myIp',
+                    style: const TextStyle(fontSize: 11)),
+              ),
+            ),
+          if (_lanWarn)
+            Container(
+              width: double.infinity,
+              color: Colors.orange.withValues(alpha: 0.2),
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                  '⚠ No llegas directo a ${_targetCtrl.text.trim()} aunque es de tu subred: aislamiento de clientes (AP isolation) o el equipo no responde.',
+                  style: const TextStyle(fontSize: 12)),
             ),
           if (_asPath.isNotEmpty)
             Padding(
