@@ -36,19 +36,9 @@ class AtlasVpnService : VpnService() {
             var json = "[]"
             val t0 = System.currentTimeMillis()
             try {
-                val targetAddr = InetAddress.getByName(target).hostAddress
-                    ?: throw Exception("DNS fallo para $target")
-                AtlasLog.i("DNS ok -> $targetAddr")
-                val tunIp = deriveTunIp()
-                AtlasLog.i("tunIp=$tunIp (fallback=${TUN_IP})")
-                val tun = establishTun(tunIp, targetAddr)
-                AtlasLog.i("TUN establecido fd=${tun.fd} en ${System.currentTimeMillis() - t0}ms")
-                try {
-                    json = TracerouteEngine.trace(tun, tunIp, targetAddr, maxHops, timeoutMs)
-                    AtlasLog.i("engine devolvio JSON en ${System.currentTimeMillis() - t0}ms")
-                } finally {
-                    try { tun.close() } catch (_: Exception) {}
-                }
+                AtlasLog.i("trace JNI start target=$target")
+                json = TracerouteEngine.trace(target, maxHops, timeoutMs)
+                AtlasLog.i("engine devolvio JSON en ${System.currentTimeMillis() - t0}ms")
             } catch (e: Throwable) {
                 val c = if (e is InvocationTargetException) (e.cause ?: e) else e
                 err = "${c.javaClass.simpleName}: ${c.message ?: c.toString()}"
