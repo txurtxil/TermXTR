@@ -24,7 +24,7 @@ static void ip2str(unsigned int ip_be, char* out) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_example_linux_container_TracerouteEngine_nativeTrace(
+Java_com_example_linux_1container_TracerouteEngine_nativeTrace(
         JNIEnv* env, jclass clazz, jint targetIpN, jint sport, jint maxHops, jint timeoutMs) {
     (void)clazz; (void)sport;
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
