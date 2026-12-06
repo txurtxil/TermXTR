@@ -4,17 +4,20 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// v2.59.0 Atlas Toolbox - Linux ARM embebido v2: el binario viaja como
-// libbusybox.so en jniLibs (AGP lo instala en nativeLibraryDir, que SI
-// es ejecutable; files/ es noexec en Android moderno -> error=13).
-// extractNativeLibs=true ya esta en el manifest.
+// v2.60.0 Atlas Toolbox - busybox BIONIC (Termux/NDK r29, Android 24+).
+// jniLibs: libtbbx.so (binario) + libbusybox.so.1.38.0 (libreria de
+// applets). libc.so la provee el sistema (/system/lib64).
+// files/ es noexec; nativeLibraryDir si ejecuta.
 
 object Toolbox {
     @Volatile
     private var ready = false
 
+    private fun dir(context: Context): String =
+        context.applicationInfo.nativeLibraryDir
+
     private fun bin(context: Context): File =
-        File(context.applicationInfo.nativeLibraryDir, "libbusybox.so")
+        File(dir(context), "libtbbx.so")
 
     private fun ensure(context: Context): File? {
         if (ready) return bin(context)
@@ -22,6 +25,7 @@ object Toolbox {
             val b = bin(context)
             if (b.exists()) {
                 b.setExecutable(true)
+                File(dir(context), "libbusybox.so.1.38.0").setExecutable(true)
                 ready = true
                 b
             } else {
@@ -32,15 +36,21 @@ object Toolbox {
         }
     }
 
+    // Devuelve "rc=<codigo>\n<salida>" para diagnostico visible.
     fun run(context: Context, cmd: String): String {
-        val b = ensure(context) ?: return "ERR: libbusybox.so no instalado"
+        val b = ensure(context) ?: return "ERR: libtbbx.so no instalado"
         return try {
-            val p = ProcessBuilder(b.absolutePath, "sh", "-c", cmd)
+            val pb = ProcessBuilder(b.absolutePath, "sh", "-c", cmd)
                 .redirectErrorStream(true)
-                .start()
+                .directory(File(dir(context)))
+            pb.environment()["LD_LIBRARY_PATH"] = dir(context)
+            pb.environment()["PATH"] = dir(context)
+            pb.environment()["HOME"] = context.filesDir.absolutePath
+            val p = pb.start()
             val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
-            p.waitFor(8, TimeUnit.SECONDS)
-            out.ifBlank { "(sin salida)" }
+            val done = p.waitFor(10, TimeUnit.SECONDS)
+            val rc = if (done) p.exitValue() else -999
+            "rc=$rc\n" + out.ifBlank { "(sin salida)" }
         } catch (e: Exception) {
             "ERR: ${e.message}"
         }
