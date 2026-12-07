@@ -56,6 +56,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   _CellStat? _pinned;
   List<Map<String, dynamic>> _coverage = [];
   int _lowSince = 0;
+  int _recInterval = 5;
   int _lastLowWarn = 0;
   Map<String, dynamic> _net = {};
   int _view = 0;
@@ -321,6 +322,19 @@ class _AntenasScreenState extends State<AntenasScreen> {
                   setState(() => _view = s.first),
             ),
           ),
+          TextButton(
+            onPressed: _recording
+                ? null
+                : () => setState(() => _recInterval = _recInterval == 1
+                    ? 2
+                    : _recInterval == 2
+                        ? 5
+                        : _recInterval == 5
+                            ? 10
+                            : 1),
+            child: Text('cada ${_recInterval}s',
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          ),
           IconButton(
             tooltip: _recording ? 'Parar y exportar ruta' : 'Grabar ruta (GPS+celda)',
             icon: Icon(_recording ? Icons.stop : Icons.fiber_manual_record,
@@ -515,7 +529,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
       _err = '';
     });
     _recTimer =
-        Timer.periodic(const Duration(seconds: 5), (_) => unawaited(_recTick()));
+        Timer.periodic(Duration(seconds: _recInterval), (_) => unawaited(_recTick()));
   }
 
   Future<void> _recTick() async {
