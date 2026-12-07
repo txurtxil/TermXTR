@@ -551,6 +551,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
           break;
         }
       }
+      if (mounted) setState(() => _cells = cells);
       final key = serving == null
           ? '-'
           : '${serving['type']}-${serving['ci'] ?? serving['nci'] ?? serving['cid']}';
