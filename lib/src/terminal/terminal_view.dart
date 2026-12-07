@@ -144,12 +144,6 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       if (!mounted) return;
       setState(() => _booting = false);
 
-      // Sin ghost local: al arrancar siempre se ofrece la lista de hosts.
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        WidgetsBinding.instance.endOfFrame.then((_) {
-          if (mounted) _openHosts();
-        });
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = e.toString(); _booting = false; });

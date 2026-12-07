@@ -29,7 +29,7 @@ String buildGpx(String name, List<RoutePoint> pts) {
   for (final p in pts) {
     final t = DateTime.fromMillisecondsSinceEpoch(p.ts).toUtc().toIso8601String();
     b.writeln(
-        '<trkpt lat="${p.lat}" lon="${p.lon}"><time>$t</time><extensions><cell>${p.cellKey}</cell><dbm>${p.dbm}</dbm></extensions></trkpt>');
+        '<trkpt lat="${p.lat}" lon="${p.lon}"><time>$t</time><extensions><cell>${p.cellKey}</cell><dbm>${p.dbm}</dbm><pingMs>${p.pingMs}</pingMs></extensions></trkpt>');
   }
   b.writeln('</trkseg></trk></gpx>');
   return b.toString();
