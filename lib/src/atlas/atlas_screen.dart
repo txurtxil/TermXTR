@@ -137,6 +137,27 @@ class _AtlasScreenState extends State<AtlasScreen> {
     return Colors.redAccent;
   }
 
+  String _ipClass(String ip) {
+    final p = ip.split('.').map(int.tryParse).toList();
+    if (p.length != 4 || p.any((x) => x == null)) return 'desconocida';
+    final a = p[0]!;
+    final b = p[1]!;
+    final c = p[2]!;
+    if (a == 10) return 'LAN privada (RFC1918)';
+    if (a == 192 && b == 168) return 'LAN privada (RFC1918)';
+    if (a == 172 && b >= 16 && b <= 31) return 'LAN privada (RFC1918)';
+    if (a == 100 && b >= 64 && b <= 127) return 'CGNAT (compartida con otros clientes)';
+    if (a == 127) return 'loopback';
+    if (a == 169 && b == 254) return 'link-local (APIPA)';
+    if (a == 0) return 'no especificada';
+    if (a >= 224) return 'multicast';
+    if (a == 192 && b == 0 && c == 0) return 'reservada IETF';
+    if (a == 192 && b == 0 && c == 2) return 'TEST-NET (documentacion)';
+    if (a == 198 && (b == 18 || b == 19)) return 'TEST-NET (documentacion)';
+    if (a == 203 && b == 0 && c == 113) return 'TEST-NET (documentacion)';
+    return 'publica';
+  }
+
   @override
   Widget build(BuildContext context) {
     final geo = _geoHops;
@@ -427,13 +448,17 @@ class _AtlasScreenState extends State<AtlasScreen> {
                       fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
               Text('IP: ${h.ip ?? '—'}'),
+              if (h.ip != null) Text('Tipo: ${_ipClass(h.ip!)}'),
               Text('DNS inverso: ${h.ptr ?? '—'}'),
               Text('Latencia: ${h.ms != null ? '${h.ms} ms' : '—'}'),
               Text('Operador: ${h.isp ?? '—'}'),
               Text('ASN: ${h.as ?? '—'}'),
               Text(
                   'Ubicación: ${[h.city, h.country].where((s) => s != null && s.isNotEmpty).join(', ')}'),
-              if (h.isLan) const Text('IP privada (LAN/CGNAT)'),
+              if (h.isLan)
+                const Text(
+                    'salto interno: sin ASN ni geolocalizacion publica (100.64.x = CGNAT: el operador comparte tu IP publica con mas clientes)',
+                    style: TextStyle(fontSize: 12, color: Colors.white54)),
               if (h.ip != null && _inspected.containsKey(h.ip))
                 Text('Puertos: ' +
                     _inspected[h.ip]!

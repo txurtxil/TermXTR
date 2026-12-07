@@ -624,11 +624,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
         }
         return;
       }
-      final cam = _mapCtrl.camera;
-      _mapCtrl.move(cam.center, 17);
-      await Future.delayed(const Duration(milliseconds: 450));
       final img = await boundary.toImage(pixelRatio: 2.5);
-      _mapCtrl.move(cam.center, cam.zoom);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) return;
       final dir = await getTemporaryDirectory();
@@ -682,11 +678,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
         final boundary = _mapKeyNow.currentContext?.findRenderObject()
             as RenderRepaintBoundary?;
         if (boundary != null) {
-          final cam = _mapCtrl.camera;
-          _mapCtrl.move(cam.center, 17);
-          await Future.delayed(const Duration(milliseconds: 450));
           final img = await boundary.toImage(pixelRatio: 2.0);
-          _mapCtrl.move(cam.center, cam.zoom);
           final bd = await img.toByteData(format: ui.ImageByteFormat.png);
           if (bd != null) png = bd.buffer.asUint8List();
         }
