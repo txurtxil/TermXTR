@@ -214,3 +214,63 @@ Future<File> tracePdf(Trace t, Map<String, String> names,
   await file.writeAsBytes(await doc.save(), flush: true);
   return file;
 }
+
+Future<File> coverageReportPdf({
+  required List<Map<String, dynamic>> pts,
+  required String deviceInfo,
+}) async {
+  double avg(List<int> l) => l.isEmpty ? 0 : l.reduce((a, b) => a + b) / l.length;
+  final dbms = pts.map((p) => (p['dbm'] as num).toInt()).toList();
+  final pings = pts.map((p) => (p['pingMs'] as num?)?.toInt() ?? -1).toList();
+  final ok = pings.where((x) => x >= 0).toList()..sort();
+
+  final zones = <String, List<Map<String, dynamic>>>{};
+  for (final p in pts) {
+    final k = '${(p['lat'] as num).toDouble().toStringAsFixed(3)},${(p['lon'] as num).toDouble().toStringAsFixed(3)}';
+    zones.putIfAbsent(k, () => []).add(p);
+  }
+  final zoneList = zones.entries.where((e) => e.value.length >= 5).map((e) {
+    final z = e.value;
+    final d = z.map((p) => (p['dbm'] as num).toInt()).toList();
+    final lat = z.map((p) => (p['lat'] as num).toDouble()).reduce((a, b) => a + b) / z.length;
+    final lon = z.map((p) => (p['lon'] as num).toDouble()).reduce((a, b) => a + b) / z.length;
+    return {'lat': lat, 'lon': lon, 'n': z.length, 'avg': avg(d), 'min': d.reduce((a, b) => a < b ? a : b)};
+  }).toList()
+    ..sort((a, b) => (a['avg'] as double).compareTo(b['avg'] as double));
+  final worst = zoneList.take(6).toList();
+
+  final cells = <String, List<int>>{};
+  for (final p in pts) {
+    cells.putIfAbsent('${p['cell']}', () => []).add((p['dbm'] as num).toInt());
+  }
+  final cellRows = cells.entries.map((e) {
+    final parts = e.key.split('-');
+    final id = parts.length > 1 ? (int.tryParse(parts.last) ?? 0) : 0;
+    return [e.key, '${e.value.length}', '${avg(e.value).round()}', '${e.value.reduce((a, b) => a < b ? a : b)}', '${id >> 8}', '${id & 0xff}'];
+  }).toList()
+    ..sort((a, b) => int.parse(b[1]).compareTo(int.parse(a[1])));
+
+  final doc = pw.Document();
+  doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, build: (ctx) => [
+        pw.Header(level: 0, child: pw.Text('Informe de cobertura movil - TermXTR')),
+        pw.Text('Fecha: ${DateTime.now().toLocal().toString().substring(0, 16)}'),
+        pw.Text('Dispositivo: $deviceInfo'),
+        pw.SizedBox(height: 8),
+        pw.Text('Muestras: ${pts.length} | dBm medio: ${avg(dbms).round()} | min: ${dbms.reduce((a, b) => a < b ? a : b)} dBm'),
+        pw.Text('Ping (TCP 8.8.8.8:53): ${ok.length}/${pings.length} ok | medio ${avg(ok).round()} ms | p95 ${ok.isEmpty ? '-' : '${ok[(ok.length * 0.95).floor()]}'} ms | perdidas: ${pings.length - ok.length}'),
+        pw.SizedBox(height: 8),
+        pw.Text('Zonas con peor cobertura (rejilla ~110 m, WGS84):', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+        pw.Table.fromTextArray(
+          headers: ['Lat', 'Lon', 'Muestras', 'Media dBm', 'Min dBm'],
+          data: [for (final z in worst) ['${(z['lat'] as double).toStringAsFixed(5)}', '${(z['lon'] as double).toStringAsFixed(5)}', '${z['n']}', '${(z['avg'] as double).round()}', '${z['min']}']],
+        ),
+        pw.SizedBox(height: 8),
+        pw.Text('Celdas detectadas:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+        pw.Table.fromTextArray(headers: ['Celda', 'Muestras', 'Media dBm', 'Min', 'eNB', 'Sector'], data: cellRows),
+        pw.SizedBox(height: 8),
+        pw.Text('Metodo: muestreo GPS + telefonia cada 5 s en trayecto peatonal; dBm reportado por el modem del dispositivo. Fichero complementario GPX disponible.', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey)),
+      ]));
+  final f = File('${AppPaths.base}/informe_cobertura_${DateTime.now().millisecondsSinceEpoch}.pdf');
+  await f.writeAsBytes(await doc.save(), flush: true);
+  return f;
+}

@@ -54,6 +54,8 @@ class _AntenasScreenState extends State<AntenasScreen> {
   final GlobalKey _mapKeyNow = GlobalKey();
   _CellStat? _pinned;
   List<Map<String, dynamic>> _coverage = [];
+  int _lowSince = 0;
+  int _lastLowWarn = 0;
   Map<String, dynamic> _net = {};
   int _view = 0;
   final List<_CellStat> _stats = [];
@@ -534,6 +536,20 @@ class _AntenasScreenState extends State<AntenasScreen> {
             .timeout(const Duration(seconds: 3), onTimeout: () => '-1');
         pingMs = int.tryParse((ps ?? '-1').trim()) ?? -1;
       } catch (_) {}
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (dbm < -115) {
+        if (_lowSince == 0) _lowSince = nowMs;
+        if (nowMs - _lowSince > 30000 && nowMs - _lastLowWarn > 120000) {
+          _lastLowWarn = nowMs;
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(
+                    'senal muy baja: $dbm dBm - posible celda lejana; modo avion 10 s fuerza el cambio')));
+          }
+        }
+      } else {
+        _lowSince = 0;
+      }
       _routePts.add(RoutePoint(
           lat: pos.latitude,
           lon: pos.longitude,
@@ -557,19 +573,28 @@ class _AntenasScreenState extends State<AntenasScreen> {
       final dir = Directory('${AppPaths.base}/atlas_routes');
       await dir.create(recursive: true);
       await File('${dir.path}/$name.json').writeAsString(
-          jsonEncode(_routePts.map((p) => p.toJson()).toList()),
+          jsonEncode(_cleanPoints(_routePts).map((p) => p.toJson()).toList()),
           flush: true);
       try {
         final cov = File('${AppPaths.base}/coverage.jsonl');
         final sink = cov.openWrite(mode: FileMode.append);
-        for (final p in _routePts) {
+        for (final p in _cleanPoints(_routePts)) {
           sink.writeln(jsonEncode(p.toJson()));
         }
         await sink.flush();
         await sink.close();
       } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Ruta guardada: ${_routePts.length} puntos'),
+          action: SnackBarAction(
+            label: 'Informe cobertura',
+            onPressed: () => unawaited(_coverageReport()),
+          ),
+        ));
+      }
       final gpxF = File('${dir.path}/$name.gpx');
-      await gpxF.writeAsString(buildGpx(name, _routePts), flush: true);
+      await gpxF.writeAsString(buildGpx(name, _cleanPoints(_routePts)), flush: true);
       await Share.shareXFiles([XFile(gpxF.path)], subject: 'Ruta Atlas $name');
     } catch (e) {
       setState(() => _err = 'Guardar ruta: $e');
@@ -605,6 +630,35 @@ class _AntenasScreenState extends State<AntenasScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Error captura: $e')));
+      }
+    }
+  }
+
+  List<RoutePoint> _cleanPoints(List<RoutePoint> inPts) {
+    final out = <RoutePoint>[];
+    RoutePoint? last;
+    for (final p in inPts) {
+      if (last != null) {
+        final d = _distM(last.lat, last.lon, p.lat, p.lon);
+        final dt = p.ts - last.ts;
+        if (d < 3 && dt < 2000) continue;
+        if (dt > 0 && dt < 30000 && d / (dt / 1000) * 3.6 > 250) continue;
+      }
+      out.add(p);
+      last = p;
+    }
+    return out;
+  }
+
+  Future<void> _coverageReport() async {
+    try {
+      final maps = _routePts.map((p) => p.toJson()).toList();
+      final f = await coverageReportPdf(pts: maps, deviceInfo: 'Android / TermXTR');
+      await shareReport(f);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error informe: $e')));
       }
     }
   }
