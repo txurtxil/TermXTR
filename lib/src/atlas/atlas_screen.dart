@@ -75,7 +75,10 @@ class _AtlasScreenState extends State<AtlasScreen> {
       _lanWarn = false;
     });
     try {
-      final hops = await TraceService.trace(target);
+      final hops = (await TraceService.trace(target)).toList();
+      for (var i = hops.length - 1; i > 0; i--) {
+        if (hops[i].ip == hops[i - 1].ip) hops.removeAt(i);
+      }
       await TraceService.geocode(hops);
       final names = await AtlasNames.resolveAll(hops);
       final asPath = await AtlasNames.asPath(hops, names);
