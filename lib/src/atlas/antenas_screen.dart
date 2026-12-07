@@ -9,7 +9,10 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'report.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -48,6 +51,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   bool _busy = false;
   Position? _pos;
   final MapController _mapCtrl = MapController();
+  final GlobalKey _mapKeyNow = GlobalKey();
   _CellStat? _pinned;
   List<Map<String, dynamic>> _coverage = [];
   Map<String, dynamic> _net = {};
@@ -321,6 +325,11 @@ class _AntenasScreenState extends State<AntenasScreen> {
             onPressed: () => unawaited(_toggleRecording()),
           ),
           IconButton(
+            tooltip: 'Capturar y compartir mapa',
+            icon: const Icon(Icons.ios_share),
+            onPressed: () => unawaited(_captureMap()),
+          ),
+          IconButton(
             tooltip: 'Refrescar',
             icon: _busy
                 ? const SizedBox(
@@ -418,7 +427,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
                   },
                 ),
         ),
-        _mapBox(),
+        RepaintBoundary(key: _mapKeyNow, child: _mapBox()),
       ],
     );
   }
@@ -571,6 +580,33 @@ class _AntenasScreenState extends State<AntenasScreen> {
     if (dbm >= -85) return Colors.green;
     if (dbm >= -100) return Colors.amber;
     return Colors.red;
+  }
+
+  Future<void> _captureMap() async {
+    try {
+      final boundary = _mapKeyNow.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Mapa no disponible')));
+        }
+        return;
+      }
+      final img = await boundary.toImage(pixelRatio: 2.5);
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (bytes == null) return;
+      final dir = await getTemporaryDirectory();
+      final f = File(
+          '${dir.path}/termxtr_mapa_${DateTime.now().millisecondsSinceEpoch}.png');
+      await f.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      await shareReport(f);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error captura: $e')));
+      }
+    }
   }
 
   void _cellDetail(_CellStat st) {
