@@ -14,6 +14,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'report.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -57,6 +58,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   List<Map<String, dynamic>> _coverage = [];
   int _lowSince = 0;
   int _recInterval = 5;
+  bool _recBusy = false;
   int _lastLowWarn = 0;
   Map<String, dynamic> _net = {};
   int _view = 0;
@@ -525,11 +527,16 @@ class _AntenasScreenState extends State<AntenasScreen> {
     }
     setState(() {
       _recording = true;
+      unawaited(WakelockPlus.enable());
       _routePts.clear();
       _err = '';
     });
     _recTimer =
-        Timer.periodic(Duration(seconds: _recInterval), (_) => unawaited(_recTick()));
+        Timer.periodic(Duration(seconds: _recInterval), (_) {
+          if (_recBusy) return;
+          _recBusy = true;
+          _recTick().whenComplete(() => _recBusy = false);
+        });
   }
 
   Future<void> _recTick() async {
@@ -584,6 +591,7 @@ class _AntenasScreenState extends State<AntenasScreen> {
   Future<void> _stopRecording() async {
     _recTimer?.cancel();
     setState(() => _recording = false);
+    unawaited(WakelockPlus.disable());
     if (_routePts.length < 2) {
       setState(() => _err = 'Ruta corta (<2 puntos)');
       return;
