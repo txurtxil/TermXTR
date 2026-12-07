@@ -17,6 +17,7 @@ import '../atlas/atlas_screen.dart';
 import '../atlas/antenas_screen.dart';
 import '../atlas/reports_screen.dart';
 import '../monitor/map_screen.dart';
+import '../ssh/ssh_server_screen.dart';
 import '../atlas/linux_screen.dart';
 import 'terminal_session.dart';
 import 'keybar_config.dart';
@@ -699,7 +700,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
               _toolShortcut(Icons.terminal, 'Sistema', () => Navigator.push(context, MaterialPageRoute(builder: (_) => LinuxScreen()))),
               _toolShortcut(Icons.hub, 'Grafo', () => Navigator.push(context, MaterialPageRoute(builder: (_) => MapScreen(hosts: SshHostsService.instance.hosts)))),
               _toolShortcut(Icons.picture_as_pdf, 'Informes', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
-              _toolShortcut(Icons.vpn_key, 'SSH', () => _openHosts()),
+              _toolShortcut(Icons.vpn_key, 'Servidor SSH', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SshServerScreen()))),
             ],
           ),
         ],
