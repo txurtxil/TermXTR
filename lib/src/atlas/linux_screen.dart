@@ -5,7 +5,10 @@
 
 import 'dart:async';
 
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'dart:convert';
+import '../storage/app_paths.dart';
 import 'package:flutter/services.dart';
 
 import 'trace_service.dart';
@@ -63,6 +66,43 @@ class _LinuxScreenState extends State<LinuxScreen> {
   Future<void> _run(String cmd) async {
     final c = cmd.trim();
     if (c.isEmpty || _busy) return;
+    if (c == 'cell') {
+      setState(() {
+        _busy = true;
+        _print('\$ $c');
+      });
+      try {
+        final f = File('\${AppPaths.base}/atlas_cells.jsonl');
+        final lines = await f.readAsLines();
+        Map<String, dynamic>? serving;
+        for (var i = lines.length - 1; i >= 0 && serving == null; i--) {
+          try {
+            final m = (jsonDecode(lines[i]) as Map).cast<String, dynamic>();
+            final cells = (m['cells'] as List?) ?? const [];
+            for (final x in cells) {
+              final cm = (x as Map).cast<String, dynamic>();
+              if (cm['registered'] == true) {
+                serving = cm;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+        if (serving == null) {
+          setState(() => _print('sin datos de celda todavia (abre Antenas)'));
+        } else {
+          final ci = serving['ci'] ?? serving['nci'] ?? serving['cid'];
+          final dbm = serving['dbm'];
+          final ear = serving['earfcn'] ?? serving['nrarfcn'] ?? serving['uarfcn'];
+          final tac = serving['tac'];
+          setState(() => _print('servidora: \${serving["type"]} CI \$ci\ndbm: \$dbm | earfcn: \$ear | tac: \$tac'));
+        }
+      } catch (e) {
+        setState(() => _print('ERR: \$e'));
+      }
+      setState(() => _busy = false);
+      return;
+    }
     if (c == 'batt' || c == 'wifi' || c == 'mem') {
       setState(() {
         _busy = true;

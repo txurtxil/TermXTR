@@ -16,7 +16,8 @@ object NativeInfo {
         "wifi" -> wifi(context)
         "mem" -> mem(context)
         "ping8" -> ping8()
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|ping8)"
+        "storage" -> storage(context)
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|ping8|cell|storage)"
     }
 
     private fun batt(context: Context): String {
@@ -69,6 +70,23 @@ object NativeInfo {
             "$ms"
         } catch (e: Exception) {
             "-1"
+        }
+    }
+
+    private fun storage(context: Context): String {
+        val dirs = listOf(
+            "interno" to context.filesDir,
+            "cache" to context.cacheDir,
+            "externo" to context.getExternalFilesDir(null)
+        )
+        return dirs.joinToString("\n") { (n, d) ->
+            if (d == null) {
+                "$n: n/d"
+            } else {
+                val t = d.totalSpace / 1048576
+                val libre = d.usableSpace / 1048576
+                "$n: libre $libre / $t MB"
+            }
         }
     }
 }
