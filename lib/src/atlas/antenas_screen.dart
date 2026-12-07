@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -332,6 +333,11 @@ class _AntenasScreenState extends State<AntenasScreen> {
             onPressed: () => unawaited(_captureMap()),
           ),
           IconButton(
+            tooltip: 'Informe de cobertura (acumulado)',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: () => unawaited(_coverageReport()),
+          ),
+          IconButton(
             tooltip: 'Refrescar',
             icon: _busy
                 ? const SizedBox(
@@ -652,9 +658,34 @@ class _AntenasScreenState extends State<AntenasScreen> {
 
   Future<void> _coverageReport() async {
     try {
-      final maps = _routePts.map((p) => p.toJson()).toList();
-      final f = await coverageReportPdf(pts: maps, deviceInfo: 'Android / TermXTR');
-      await shareReport(f);
+      final f = File('${AppPaths.base}/coverage.jsonl');
+      final lines = await f.readAsLines();
+      final start = lines.length > 20000 ? lines.length - 20000 : 0;
+      final maps = lines
+          .sublist(start)
+          .where((l) => l.trim().isNotEmpty)
+          .map((l) => (jsonDecode(l) as Map).cast<String, dynamic>())
+          .toList();
+      if (maps.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('sin datos de cobertura todavia')));
+        }
+        return;
+      }
+      Uint8List? png;
+      try {
+        final boundary = _mapKeyNow.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+        if (boundary != null) {
+          final img = await boundary.toImage(pixelRatio: 2.0);
+          final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+          if (bd != null) png = bd.buffer.asUint8List();
+        }
+      } catch (_) {}
+      final pdf = await coverageReportPdf(
+          pts: maps, deviceInfo: 'Android / TermXTR', mapPng: png);
+      await shareReport(pdf);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)

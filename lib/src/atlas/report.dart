@@ -5,6 +5,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -218,6 +219,7 @@ Future<File> tracePdf(Trace t, Map<String, String> names,
 Future<File> coverageReportPdf({
   required List<Map<String, dynamic>> pts,
   required String deviceInfo,
+  Uint8List? mapPng,
 }) async {
   double avg(List<int> l) => l.isEmpty ? 0 : l.reduce((a, b) => a + b) / l.length;
   final dbms = pts.map((p) => (p['dbm'] as num).toInt()).toList();
@@ -255,6 +257,12 @@ Future<File> coverageReportPdf({
         pw.Header(level: 0, child: pw.Text('Informe de cobertura movil - TermXTR')),
         pw.Text('Fecha: ${DateTime.now().toLocal().toString().substring(0, 16)}'),
         pw.Text('Dispositivo: $deviceInfo'),
+        if (mapPng != null)
+          pw.Container(
+            width: 500,
+            child: pw.Image(pw.MemoryImage(mapPng), fit: pw.BoxFit.fitWidth),
+          ),
+        pw.SizedBox(height: 8),
         pw.SizedBox(height: 8),
         pw.Text('Muestras: ${pts.length} | dBm medio: ${avg(dbms).round()} | min: ${dbms.reduce((a, b) => a < b ? a : b)} dBm'),
         pw.Text('Ping (TCP 8.8.8.8:53): ${ok.length}/${pings.length} ok | medio ${avg(ok).round()} ms | p95 ${ok.isEmpty ? '-' : '${ok[(ok.length * 0.95).floor()]}'} ms | perdidas: ${pings.length - ok.length}'),
@@ -273,4 +281,49 @@ Future<File> coverageReportPdf({
   final f = File('${AppPaths.base}/informe_cobertura_${DateTime.now().millisecondsSinceEpoch}.pdf');
   await f.writeAsBytes(await doc.save(), flush: true);
   return f;
+}
+
+Future<File> exportBackupBundle() async {
+  final base = Directory(AppPaths.base);
+  final files = <String, String>{};
+  var total = 0;
+  if (await base.exists()) {
+    await for (final e in base.list(recursive: true)) {
+      if (e is File) {
+        final rel = e.path.substring(base.path.length + 1);
+        if (rel.startsWith('termxtr_backup_')) continue;
+        final len = await e.length();
+        if (len > 10 * 1024 * 1024) continue;
+        total += len;
+        if (total > 40 * 1024 * 1024) break;
+        files[rel] = base64Encode(await e.readAsBytes());
+      }
+    }
+  }
+  final bundle = jsonEncode({
+    'app': 'termxtr',
+    'v': 1,
+    'ts': DateTime.now().millisecondsSinceEpoch,
+    'files': files,
+  });
+  final f = File('${AppPaths.base}/termxtr_backup_${DateTime.now().millisecondsSinceEpoch}.json');
+  await f.writeAsString(bundle, flush: true);
+  return f;
+}
+
+Future<int> restoreBackupBundle(Uint8List bytes) async {
+  final m = (jsonDecode(utf8.decode(bytes)) as Map).cast<String, dynamic>();
+  if (m['app'] != 'termxtr' || m['files'] is! Map) {
+    throw const FormatException('no es un backup de TermXTR');
+  }
+  var n = 0;
+  for (final e in (m['files'] as Map).entries) {
+    final rel = e.key as String;
+    if (rel.contains('..')) continue;
+    final f = File('${AppPaths.base}/$rel');
+    await f.create(recursive: true);
+    await f.writeAsBytes(base64Decode(e.value as String), flush: true);
+    n++;
+  }
+  return n;
 }
