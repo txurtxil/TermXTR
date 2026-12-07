@@ -98,7 +98,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
           setState(() => _print('servidora: \${serving["type"]} CI \$ci\ndbm: \$dbm | earfcn: \$ear | tac: \$tac'));
         }
       } catch (e) {
-        setState(() => _print('ERR: \$e'));
+        setState(() => _print('ERR: $e'));
       }
       setState(() => _busy = false);
       return;
@@ -113,7 +113,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
         final out = await ch.invokeMethod<String>('nativeInfo', {'kind': c}) ?? 'n/d';
         setState(() => _print(out.trim()));
       } catch (e) {
-        setState(() => _print('ERR: \$e'));
+        setState(() => _print('ERR: $e'));
       }
       setState(() => _busy = false);
       return;
