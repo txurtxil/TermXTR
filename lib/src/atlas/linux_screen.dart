@@ -87,7 +87,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
         _print('\$ $c');
       });
       try {
-        final f = File('\${AppPaths.base}/atlas_cells.jsonl');
+        final f = File('${AppPaths.base}/atlas_cells.jsonl');
         final lines = await f.readAsLines();
         Map<String, dynamic>? serving;
         for (var i = lines.length - 1; i >= 0 && serving == null; i--) {
@@ -118,7 +118,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
       setState(() => _busy = false);
       return;
     }
-    if (c == 'batt' || c == 'wifi' || c == 'mem') {
+    if (c == 'batt' || c == 'wifi' || c == 'mem' || c == 'storage' || c == 'ping8' || c == 'uptime' || c == 'props') {
       setState(() {
         _busy = true;
         _print('\$ $c');
