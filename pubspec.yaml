@@ -1,7 +1,7 @@
 name: linux_container
 description: "TermXTR: terminal SSH/SFTP para Android con editor integrado, grabadora y gestion de hosts."
 publish_to: 'none'
-version: 2.92.0+182
+version: 2.93.0+183
 
 environment:
   sdk: ^3.7.2

@@ -34,7 +34,12 @@ class _LinuxScreenState extends State<LinuxScreen> {
     'uptime',
     'props',
     'cell',
+  ];
+  static const _seguridad = [
     'ping8',
+    'dns <host>',
+    'http <host>',
+    'cert <host>',
   ];
   static const _sistema = [
     'uname -a',
@@ -118,6 +123,26 @@ class _LinuxScreenState extends State<LinuxScreen> {
       setState(() => _busy = false);
       return;
     }
+      final sp = c.split(' ');
+      if (sp[0] == 'dns' || sp[0] == 'http' || sp[0] == 'cert') {
+        if (sp.length < 2) {
+          setState(() => _print('uso: dns|http|cert <host>'));
+          return;
+        }
+        setState(() {
+          _busy = true;
+          _print('\$ $c');
+        });
+        try {
+          const ch = MethodChannel('xtr/atlas');
+          final out = await ch.invokeMethod<String>('nativeInfo', {'kind': sp[0], 'host': sp[1]}) ?? 'n/d';
+          setState(() => _print(out.trim()));
+        } catch (e) {
+          setState(() => _print('ERR: $e'));
+        }
+        setState(() => _busy = false);
+        return;
+      }
     if (c == 'batt' || c == 'wifi' || c == 'mem' || c == 'storage' || c == 'ping8' || c == 'uptime' || c == 'props' || c == 'net') {
       setState(() {
         _busy = true;
@@ -192,6 +217,15 @@ class _LinuxScreenState extends State<LinuxScreen> {
                     ActionChip(
                       label: Text(q, style: const TextStyle(fontSize: 11)),
                       onPressed: _busy ? null : () => unawaited(_run(q)),
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                _seccion('SEGURIDAD (nativos)'),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final q in _seguridad)
+                    ActionChip(
+                      label: Text(q, style: const TextStyle(fontSize: 11)),
+                      onPressed: _busy ? null : () => unawaited(_run(q.split(' ')[0])),
                     ),
                 ]),
                 const SizedBox(height: 8),

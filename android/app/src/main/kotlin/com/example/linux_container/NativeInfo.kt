@@ -12,7 +12,7 @@ import android.os.Build
 // SELinux/OneUI oculta servicios del servicemanager a untrusted_app
 // (p.ej. 'battery' -> dumpsys falla con "Can't find service").
 object NativeInfo {
-    fun get(context: Context, kind: String): String = when (kind) {
+    fun get(context: Context, kind: String, host: String = ""): String = when (kind) {
         "batt" -> batt(context)
         "wifi" -> wifi(context)
         "mem" -> mem(context)
@@ -21,7 +21,10 @@ object NativeInfo {
         "uptime" -> uptime()
         "props" -> props()
         "net" -> net()
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net)"
+        "dns" -> dns(host)
+        "http" -> http(host)
+        "cert" -> cert(host)
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net|dns|http|cert)"
     }
 
     private fun batt(context: Context): String {
@@ -124,6 +127,49 @@ object NativeInfo {
                 sb.append("${i.name}: up=${i.isUp}  ${addrs.joinToString(", ")}\n")
             }
             sb.toString().trim()
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun dns(host: String): String {
+        return try {
+            val ips = java.net.InetAddress.getAllByName(host).map { it.hostAddress }
+            "$host -> ${ips.joinToString(", ")}"
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun http(host: String): String {
+        return try {
+            val u = if (host.startsWith("http")) host else "http://$host"
+            val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 5000
+            c.readTimeout = 5000
+            c.instanceFollowRedirects = false
+            c.requestMethod = "HEAD"
+            val sb = StringBuilder("HTTP ${c.responseCode} ${c.responseMessage}\n")
+            for (k in listOf("server", "content-type", "location", "x-powered-by")) {
+                val v = c.getHeaderField(k)
+                if (v != null) sb.append("$k: $v\n")
+            }
+            sb.toString().trim()
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun cert(host: String): String {
+        return try {
+            val f = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+            val sk = f.createSocket(host, 443) as javax.net.ssl.SSLSocket
+            sk.soTimeout = 5000
+            sk.startHandshake()
+            val x = sk.session.peerCertificates[0] as java.security.cert.X509Certificate
+            val r = "subject: ${x.subjectX500Principal}\nissuer: ${x.issuerX500Principal}\nvalidez: ${x.notBefore} -> ${x.notAfter}"
+            sk.close()
+            r
         } catch (e: Exception) {
             "ERR: ${e.message}"
         }

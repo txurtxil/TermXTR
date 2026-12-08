@@ -182,7 +182,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val kind = call.argument<String>("kind") ?: ""
                     Thread {
                         try {
-                            val out = NativeInfo.get(this, kind)
+                            val out = NativeInfo.get(this, kind, call.argument<String>("host") ?: "")
                             runOnUiThread { result.success(out) }
                         } catch (e: Throwable) {
                             runOnUiThread { result.error("NI_ERROR", e.message, null) }
