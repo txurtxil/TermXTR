@@ -53,6 +53,12 @@ class _LinuxScreenState extends State<LinuxScreen> {
     'ps -ef',
     'mount | head -20',
     'cat /proc/meminfo',
+    'ip addr',
+    'ip route',
+    'free',
+    'printenv',
+    'cat /proc/version',
+    'ls /system/bin | head -30',
   ];
 
   @override
@@ -75,6 +81,75 @@ class _LinuxScreenState extends State<LinuxScreen> {
     );
   }
 
+  static const _helpText = """
+NATIVOS (API Android)
+  batt              bateria real: nivel, fuente, voltaje, temperatura
+  wifi              SSID, RSSI dBm, velocidad de enlace, IP
+  mem               RAM total/disponible
+  storage           interno/cache/externo libre y total
+  uptime            tiempo desde el arranque
+  props             ficha del telefono
+  cell              celda servidora actual
+  net               interfaces de red (IPv4/IPv6)
+
+SEGURIDAD (nativos)
+  ping8             latencia TCP a 8.8.8.8:53 (= RTT; -1 = perdida)
+  dns <host>        ej: dns www.barakaldo.eus
+  http <host>       status y cabeceras de un servicio (server, location...)
+                    ej: http 192.168.1.10:8080
+  cert <host>       certificado TLS 443 (titular, emisor, validez, SANs)
+  port <host> <p>   prueba un puerto
+  ports <host>      escaneo rapido de 26 puertos comunes
+  banner <host> <p> captura el banner del servicio
+  whois <dom>       registro whois (ej: whois barakaldo.eus)
+  ipinfo <host>     pais/ISP/ASN de una IP
+
+SISTEMA (toybox)
+  uname -a          kernel
+  df                discos
+  ps -ef            procesos
+  mount | head -20  montajes
+  ip addr / ip route
+  free              resumen de memoria
+  printenv          variables de entorno
+
+Ojo: comandos interactivos o sin fichero (cat, grep, top, sh...)
+leen de stdin y congelan la consola - usalos SIEMPRE con argumentos.
+Escribe el comando y pulsa Enter (o la flecha). help imprime este resumen.
+""";
+
+  Future<void> _showAyuda() async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ayuda - Linux embebido'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(_helpText,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(const ClipboardData(text: _helpText));
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('ayuda copiada al portapapeles')));
+              }
+            },
+            child: const Text('Copiar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _boot() async {
     _print('arrancando consola...');
     final b = await TraceService.toolboxRun('uname -a');
@@ -86,6 +161,11 @@ class _LinuxScreenState extends State<LinuxScreen> {
   void _print(String s) {
     _log.addAll(s.split('\n'));
     if (_log.length > 400) _log.removeRange(0, _log.length - 400);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _run(String cmd) async {
@@ -248,6 +328,19 @@ class _LinuxScreenState extends State<LinuxScreen> {
               _log.clear();
               unawaited(_boot());
             },
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'limpiar') {
+                setState(() => _log.clear());
+              } else if (v == 'ayuda') {
+                unawaited(_showAyuda());
+              }
+            },
+            itemBuilder: (ctx) => const [
+                  PopupMenuItem(value: 'ayuda', child: Text('Ayuda de comandos')),
+                  PopupMenuItem(value: 'limpiar', child: Text('Limpiar consola')),
+                ],
           ),
         ],
       ),
