@@ -80,7 +80,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
     final b = await TraceService.toolboxRun('uname -a');
     setState(() => _banner = b.trim());
     _print(b.trim());
-    _print('listo. comandos de solo lectura recomendados.');
+    _print('listo. comandos de solo lectura recomendados. escribe help para el resumen.');
   }
 
   void _print(String s) {
@@ -91,6 +91,31 @@ class _LinuxScreenState extends State<LinuxScreen> {
   Future<void> _run(String cmd) async {
     final c = cmd.trim();
     if (c.isEmpty || _busy) return;
+      if (c == 'help' || c == 'ayuda') {
+        setState(() => _print(
+            'NATIVOS: batt wifi mem storage uptime props cell net\n'
+            'SEGURIDAD: ping8 | dns <host> | http <host> | cert <host> | port <host> <p> | ports <host> | banner <host> <p> | whois <dom> | ipinfo <host>\n'
+            'SISTEMA: uname -a net df ps -ef mount meminfo\n'
+            'Ojo: comandos interactivos o sin argumento (cat, head, grep, sh, top...) leen de stdin y congelan la consola — usalos SIEMPRE con fichero.'));
+        return;
+      }
+      final cmd0 = c.split(' ')[0];
+      const interactivos = {'sh', 'bash', 'dash', 'less', 'more', 'vi', 'vim', 'watch', 'top', 'nano'};
+      if (interactivos.contains(cmd0)) {
+        setState(() => _print(
+            '\$cmd0 es interactivo: congelaria la consola. Vetado. Prueba los nativos (batt wifi mem net) o la suite de seguridad (dns http cert ports...).'));
+        return;
+      }
+      final nargs = c.trim().split(' ').length;
+      const stdinPatron = {'grep', 'sed', 'awk', 'tr', 'cut', 'xargs'};
+      const stdinCero = {'cat', 'head', 'tail', 'sort', 'uniq', 'wc', 'tee'};
+      if ((stdinPatron.contains(cmd0) && nargs <= 1) ||
+          (stdinCero.contains(cmd0) && nargs == 1)) {
+        setState(() => _print(
+            '\$cmd0 sin fichero lee de stdin y congela la consola — usa \$cmd0 <fichero>'));
+        return;
+      }
+
     if (c == 'cell') {
       setState(() {
         _busy = true;
