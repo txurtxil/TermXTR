@@ -38,7 +38,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
   ];
   static const _sistema = [
     'uname -a',
-    'ifconfig',
+    'net',
     'df',
     'ps -ef',
     'mount | head -20',
@@ -118,7 +118,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
       setState(() => _busy = false);
       return;
     }
-    if (c == 'batt' || c == 'wifi' || c == 'mem' || c == 'storage' || c == 'ping8' || c == 'uptime' || c == 'props') {
+    if (c == 'batt' || c == 'wifi' || c == 'mem' || c == 'storage' || c == 'ping8' || c == 'uptime' || c == 'props' || c == 'net') {
       setState(() {
         _busy = true;
         _print('\$ $c');

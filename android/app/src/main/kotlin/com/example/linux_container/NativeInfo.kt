@@ -20,7 +20,8 @@ object NativeInfo {
         "storage" -> storage(context)
         "uptime" -> uptime()
         "props" -> props()
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props)"
+        "net" -> net()
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net)"
     }
 
     private fun batt(context: Context): String {
@@ -109,5 +110,22 @@ object NativeInfo {
             "soc: ${if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "n/d"}",
             "kernel: ${System.getProperty("os.version")}"
         ).joinToString("\n")
+    }
+
+    private fun net(): String {
+        return try {
+            val sb = StringBuilder()
+            val ifs = java.net.NetworkInterface.getNetworkInterfaces()
+            while (ifs.hasMoreElements()) {
+                val i = ifs.nextElement()
+                val addrs = i.interfaceAddresses
+                    .map { it.address.hostAddress }
+                    .filterNotNull()
+                sb.append("${i.name}: up=${i.isUp}  ${addrs.joinToString(", ")}\n")
+            }
+            sb.toString().trim()
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
     }
 }
