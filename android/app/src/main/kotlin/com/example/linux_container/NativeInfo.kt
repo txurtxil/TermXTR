@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 
 // v2.76.0 consola Sistema - comandos nativos para vigilar. Via API, no dumpsys:
 // SELinux/OneUI oculta servicios del servicemanager a untrusted_app
@@ -17,7 +18,9 @@ object NativeInfo {
         "mem" -> mem(context)
         "ping8" -> ping8()
         "storage" -> storage(context)
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|ping8|cell|storage)"
+        "uptime" -> uptime()
+        "props" -> props()
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props)"
     }
 
     private fun batt(context: Context): String {
@@ -88,5 +91,23 @@ object NativeInfo {
                 "$n: libre $libre / $t MB"
             }
         }
+    }
+
+    private fun uptime(): String {
+        val ms = android.os.SystemClock.elapsedRealtime()
+        val m = ms / 60000
+        return "encendido hace: ${m / 1440} d ${(m % 1440) / 60} h ${m % 60} min"
+    }
+
+    private fun props(): String {
+        return listOf(
+            "marca: ${Build.MANUFACTURER}",
+            "modelo: ${Build.MODEL}",
+            "device: ${Build.DEVICE}",
+            "android: ${Build.VERSION.RELEASE}",
+            "parche: ${Build.VERSION.SECURITY_PATCH}",
+            "soc: ${if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "n/d"}",
+            "kernel: ${System.getProperty("os.version")}"
+        ).joinToString("\n")
     }
 }

@@ -26,28 +26,43 @@ class _LinuxScreenState extends State<LinuxScreen> {
   bool _busy = false;
   String _banner = '';
 
-  static const _quick = [
-    'uname -a',
-    'ifconfig',
-    'cat /proc/meminfo',
-    'cat /proc/cpuinfo',
-    'getprop ro.build.version.security_patch',
+  static const _nativos = [
     'batt',
     'wifi',
     'mem',
-    'cat /proc/uptime',
-    'cat /proc/loadavg',
-    'cat /sys/class/thermal/thermal_zone*/temp',
-    'ps -ef',
+    'storage',
+    'uptime',
+    'props',
+    'cell',
+    'ping8',
+  ];
+  static const _sistema = [
+    'uname -a',
+    'ifconfig',
     'df',
-    'getprop gsm.operator.alpha',
+    'ps -ef',
     'mount | head -20',
+    'cat /proc/meminfo',
   ];
 
   @override
   void initState() {
     super.initState();
     unawaited(_boot());
+  }
+
+  Widget _seccion(String titulo) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: Text(
+        titulo,
+        style: const TextStyle(
+            color: Colors.tealAccent,
+            fontSize: 11,
+            fontFamily: 'monospace',
+            letterSpacing: 1.5),
+      ),
+    );
   }
 
   Future<void> _boot() async {
@@ -168,16 +183,26 @@ class _LinuxScreenState extends State<LinuxScreen> {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final q in _quick)
-                  ActionChip(
-                    label: Text(q, style: const TextStyle(fontSize: 11)),
-                    onPressed:
-                        _busy ? null : () => unawaited(_run(q)),
-                  ),
+                _seccion('NATIVOS (API Android)'),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final q in _nativos)
+                    ActionChip(
+                      label: Text(q, style: const TextStyle(fontSize: 11)),
+                      onPressed: _busy ? null : () => unawaited(_run(q)),
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                _seccion('SISTEMA (toybox)'),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final q in _sistema)
+                    ActionChip(
+                      label: Text(q, style: const TextStyle(fontSize: 11)),
+                      onPressed: _busy ? null : () => unawaited(_run(q)),
+                    ),
+                ]),
               ],
             ),
           ),
