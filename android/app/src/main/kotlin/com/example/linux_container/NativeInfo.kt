@@ -21,6 +21,7 @@ object NativeInfo {
         "uptime" -> uptime()
         "props" -> props()
         "net" -> net()
+        "ping" -> ping(host, port.toIntOrNull() ?: 443)
         "dns" -> dns(host)
         "http" -> http(host)
         "cert" -> cert(host)
@@ -29,7 +30,7 @@ object NativeInfo {
         "banner" -> banner(host, port.toIntOrNull() ?: 0)
         "whois" -> whois(host)
         "ipinfo" -> ipinfo(host)
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net|dns|http|cert|port|ports|banner|whois|ipinfo)"
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net|dns|http|cert|port|ports|banner|whois|ipinfo|ping)"
     }
 
     private fun batt(context: Context): String {
@@ -173,7 +174,7 @@ object NativeInfo {
             sk.startHandshake()
             val x = sk.session.peerCertificates[0] as java.security.cert.X509Certificate
             val sans = x.subjectAlternativeNames?.size ?: 0
-            val r = "subject: ${x.subjectX500Principal}\nissuer: ${x.issuerX500Principal}\nvalidez: ${x.notBefore} -> ${x.notAfter}\nsan: $sans nombres\nsig: ${x.sigAlgName}"
+            val r = "subject: ${x.subjectX500Principal}\nissuer: ${x.issuerX500Principal}\nvalidez: ${x.notBefore} -> ${x.notAfter}\nsan: $sans nombres\nsig: ${x.sigAlgName}\ncipher: ${sk.session.cipherSuite}"
             sk.close()
             r
         } catch (e: Exception) {
@@ -266,6 +267,19 @@ object NativeInfo {
             else body.replace(Regex("[{}\"]"), "").replace(",", "\n")
         } catch (e: Exception) {
             "ERR: ${e.message}"
+        }
+    }
+
+    private fun ping(host: String, p: Int): String {
+        val t0 = System.currentTimeMillis()
+        return try {
+            val s = java.net.Socket()
+            s.connect(java.net.InetSocketAddress(host, p), 2000)
+            val ms = System.currentTimeMillis() - t0
+            s.close()
+            "$host:$p -> ${ms} ms"
+        } catch (e: Exception) {
+            "$host:$p -> timeout o perdida"
         }
     }
 }

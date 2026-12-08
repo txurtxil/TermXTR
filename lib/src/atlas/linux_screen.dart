@@ -45,6 +45,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
     'banner <host> <p>',
     'whois <dom>',
     'ipinfo <host>',
+    'ping <host> [p]',
   ];
   static const _sistema = [
     'uname -a',
@@ -94,14 +95,15 @@ NATIVOS (API Android)
 
 SEGURIDAD (nativos)
   ping8             latencia TCP a 8.8.8.8:53 (= RTT; -1 = perdida)
-  dns <host>        ej: dns www.barakaldo.eus
+  ping <host> [p]   latencia TCP a cualquier host (puerto por defecto 443)
+  dns <host>        ej: dns www.google.com
   http <host>       status y cabeceras de un servicio (server, location...)
                     ej: http 192.168.1.10:8080
   cert <host>       certificado TLS 443 (titular, emisor, validez, SANs)
   port <host> <p>   prueba un puerto
   ports <host>      escaneo rapido de 26 puertos comunes
   banner <host> <p> captura el banner del servicio
-  whois <dom>       registro whois (ej: whois barakaldo.eus)
+  whois <dom>       registro whois (ej: whois google.com)
   ipinfo <host>     pais/ISP/ASN de una IP
 
 SISTEMA (toybox)
@@ -183,7 +185,7 @@ Escribe el comando y pulsa Enter (o la flecha). help imprime este resumen.
       const interactivos = {'sh', 'bash', 'dash', 'less', 'more', 'vi', 'vim', 'watch', 'top', 'nano'};
       if (interactivos.contains(cmd0)) {
         setState(() => _print(
-            '\$cmd0 es interactivo: congelaria la consola. Vetado. Prueba los nativos (batt wifi mem net) o la suite de seguridad (dns http cert ports...).'));
+            '$cmd0 es interactivo: congelaria la consola. Vetado. Prueba los nativos (batt wifi mem net) o la suite de seguridad (dns http cert ports...).'));
         return;
       }
       final nargs = c.trim().split(' ').length;
@@ -192,7 +194,7 @@ Escribe el comando y pulsa Enter (o la flecha). help imprime este resumen.
       if ((stdinPatron.contains(cmd0) && nargs <= 1) ||
           (stdinCero.contains(cmd0) && nargs == 1)) {
         setState(() => _print(
-            '\$cmd0 sin fichero lee de stdin y congela la consola — usa \$cmd0 <fichero>'));
+            '$cmd0 sin fichero lee de stdin y congela la consola — usa $cmd0 <fichero>'));
         return;
       }
 
@@ -225,7 +227,7 @@ Escribe el comando y pulsa Enter (o la flecha). help imprime este resumen.
           final dbm = serving['dbm'];
           final ear = serving['earfcn'] ?? serving['nrarfcn'] ?? serving['uarfcn'];
           final tac = serving['tac'];
-          setState(() => _print('servidora: \${serving["type"]} CI \$ci\ndbm: \$dbm | earfcn: \$ear | tac: \$tac'));
+          setState(() => _print('servidora: ${serving?["type"] ?? "-"} CI $ci\ndbm: $dbm | earfcn: $ear | tac: $tac'));
         }
       } catch (e) {
         setState(() => _print('ERR: $e'));
@@ -234,9 +236,9 @@ Escribe el comando y pulsa Enter (o la flecha). help imprime este resumen.
       return;
     }
       final sp = c.split(' ');
-      if (['dns', 'http', 'cert', 'port', 'ports', 'banner', 'whois', 'ipinfo'].contains(sp[0])) {
+      if (['dns', 'http', 'cert', 'port', 'ports', 'banner', 'whois', 'ipinfo', 'ping'].contains(sp[0])) {
         if (sp.length < 2) {
-          setState(() => _print('uso: dns|http|cert|port|ports|banner|whois|ipinfo <host> [puerto]'));
+          setState(() => _print('uso: dns|http|cert|port|ports|banner|whois|ipinfo|ping <host> [puerto]'));
           return;
         }
         setState(() {
