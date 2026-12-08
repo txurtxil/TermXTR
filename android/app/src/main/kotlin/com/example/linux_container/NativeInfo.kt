@@ -12,7 +12,7 @@ import android.os.Build
 // SELinux/OneUI oculta servicios del servicemanager a untrusted_app
 // (p.ej. 'battery' -> dumpsys falla con "Can't find service").
 object NativeInfo {
-    fun get(context: Context, kind: String, host: String = ""): String = when (kind) {
+    fun get(context: Context, kind: String, host: String = "", port: String = ""): String = when (kind) {
         "batt" -> batt(context)
         "wifi" -> wifi(context)
         "mem" -> mem(context)
@@ -24,7 +24,12 @@ object NativeInfo {
         "dns" -> dns(host)
         "http" -> http(host)
         "cert" -> cert(host)
-        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net|dns|http|cert)"
+        "port" -> port(host, port.toIntOrNull() ?: 0)
+        "ports" -> ports(host)
+        "banner" -> banner(host, port.toIntOrNull() ?: 0)
+        "whois" -> whois(host)
+        "ipinfo" -> ipinfo(host)
+        else -> "comando nativo desconocido: $kind (batt|wifi|mem|storage|ping8|uptime|props|net|dns|http|cert|port|ports|banner|whois|ipinfo)"
     }
 
     private fun batt(context: Context): String {
@@ -167,9 +172,98 @@ object NativeInfo {
             sk.soTimeout = 5000
             sk.startHandshake()
             val x = sk.session.peerCertificates[0] as java.security.cert.X509Certificate
-            val r = "subject: ${x.subjectX500Principal}\nissuer: ${x.issuerX500Principal}\nvalidez: ${x.notBefore} -> ${x.notAfter}"
+            val sans = x.subjectAlternativeNames?.size ?: 0
+            val r = "subject: ${x.subjectX500Principal}\nissuer: ${x.issuerX500Principal}\nvalidez: ${x.notBefore} -> ${x.notAfter}\nsan: $sans nombres\nsig: ${x.sigAlgName}"
             sk.close()
             r
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun port(host: String, p: Int): String {
+        if (p <= 0) return "uso: port <host> <puerto>"
+        return try {
+            val s = java.net.Socket()
+            s.connect(java.net.InetSocketAddress(host, p), 1500)
+            s.close()
+            "$host:$p ABIERTO"
+        } catch (e: Exception) {
+            "$host:$p cerrado o timeout"
+        }
+    }
+
+    private fun ports(host: String): String {
+        val comunes = listOf(21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 587, 993, 995, 1723, 1883, 3000, 3306, 3389, 5432, 5900, 6379, 8000, 8080, 8443, 8888, 9100)
+        val abiertos = mutableListOf<Int>()
+        for (p in comunes) {
+            try {
+                val s = java.net.Socket()
+                s.connect(java.net.InetSocketAddress(host, p), 400)
+                s.close()
+                abiertos.add(p)
+            } catch (_: Exception) {
+            }
+        }
+        return if (abiertos.isEmpty()) "$host: ninguno de los ${comunes.size} puertos comunes abierto"
+        else "$host ABIERTOS: ${abiertos.joinToString(", ")}"
+    }
+
+    private fun banner(host: String, p: Int): String {
+        if (p <= 0) return "uso: banner <host> <puerto>"
+        return try {
+            val s = java.net.Socket()
+            s.connect(java.net.InetSocketAddress(host, p), 1500)
+            s.soTimeout = 2500
+            val inp = s.getInputStream()
+            val buf = ByteArray(256)
+            var n = inp.read(buf)
+            if (n < 0) n = 0
+            val txt = String(buf, 0, n).replace(Regex("[\\u0000-\\u0008\\u000b-\\u001f]"), ".")
+            s.close()
+            if (n == 0) "$host:$p conectado sin banner (el servicio espera primero)"
+            else "$host:$p banner: $txt"
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun whois(dom: String): String {
+        fun query(server: String, d: String): String {
+            val s = java.net.Socket(server, 43)
+            s.soTimeout = 6000
+            s.getOutputStream().write(("$d\r\n").toByteArray())
+            s.getOutputStream().flush()
+            val r = s.getInputStream().bufferedReader()
+            val sb = StringBuilder()
+            var l: String? = r.readLine()
+            while (l != null && sb.length < 4000) {
+                sb.append(l).append('\n')
+                l = r.readLine()
+            }
+            s.close()
+            return sb.toString()
+        }
+        return try {
+            var res = query("whois.iana.org", dom)
+            val m = Regex("refer:\\s*(\\S+)", RegexOption.IGNORE_CASE).find(res)
+            if (m != null) res = query(m.groupValues[1], dom)
+            res.lines().filter { it.isNotBlank() }.take(24).joinToString("\n").ifBlank { "sin datos whois" }
+        } catch (e: Exception) {
+            "ERR: ${e.message}"
+        }
+    }
+
+    private fun ipinfo(host: String): String {
+        return try {
+            val ip = if (Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$").matches(host)) host else java.net.InetAddress.getByName(host).hostAddress
+            val c = java.net.URL("http://ip-api.com/json/$ip?fields=status,country,regionName,city,isp,org,as,query,reverse").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 5000
+            c.readTimeout = 5000
+            val body = c.inputStream.bufferedReader().readText()
+            val st = Regex("\"status\":\"(\\w+)\"").find(body)?.groupValues?.get(1)
+            if (st != "success") "sin datos ip-api para $ip"
+            else body.replace(Regex("[{}\"]"), "").replace(",", "\n")
         } catch (e: Exception) {
             "ERR: ${e.message}"
         }

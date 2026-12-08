@@ -40,6 +40,11 @@ class _LinuxScreenState extends State<LinuxScreen> {
     'dns <host>',
     'http <host>',
     'cert <host>',
+    'port <host> <p>',
+    'ports <host>',
+    'banner <host> <p>',
+    'whois <dom>',
+    'ipinfo <host>',
   ];
   static const _sistema = [
     'uname -a',
@@ -124,9 +129,9 @@ class _LinuxScreenState extends State<LinuxScreen> {
       return;
     }
       final sp = c.split(' ');
-      if (sp[0] == 'dns' || sp[0] == 'http' || sp[0] == 'cert') {
+      if (['dns', 'http', 'cert', 'port', 'ports', 'banner', 'whois', 'ipinfo'].contains(sp[0])) {
         if (sp.length < 2) {
-          setState(() => _print('uso: dns|http|cert <host>'));
+          setState(() => _print('uso: dns|http|cert|port|ports|banner|whois|ipinfo <host> [puerto]'));
           return;
         }
         setState(() {
@@ -135,7 +140,7 @@ class _LinuxScreenState extends State<LinuxScreen> {
         });
         try {
           const ch = MethodChannel('xtr/atlas');
-          final out = await ch.invokeMethod<String>('nativeInfo', {'kind': sp[0], 'host': sp[1]}) ?? 'n/d';
+          final out = await ch.invokeMethod<String>('nativeInfo', {'kind': sp[0], 'host': sp.length > 1 ? sp[1] : '', 'port': sp.length > 2 ? sp[2] : ''}) ?? 'n/d';
           setState(() => _print(out.trim()));
         } catch (e) {
           setState(() => _print('ERR: $e'));
@@ -179,6 +184,32 @@ class _LinuxScreenState extends State<LinuxScreen> {
     });
   }
 
+  Widget _grupo(String titulo, List<String> cmds) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(titulo,
+          style: const TextStyle(
+              color: Colors.tealAccent,
+              fontSize: 11,
+              fontFamily: 'monospace',
+              letterSpacing: 1.5)),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final q in cmds)
+              ActionChip(
+                label: Text(q, style: const TextStyle(fontSize: 11)),
+                onPressed: _busy ? null : () => unawaited(_run(q.split(' ')[0])),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -211,32 +242,11 @@ class _LinuxScreenState extends State<LinuxScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _seccion('NATIVOS (API Android)'),
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final q in _nativos)
-                    ActionChip(
-                      label: Text(q, style: const TextStyle(fontSize: 11)),
-                      onPressed: _busy ? null : () => unawaited(_run(q)),
-                    ),
-                ]),
+                _grupo('NATIVOS (API Android)', _nativos),
                 const SizedBox(height: 8),
-                _seccion('SEGURIDAD (nativos)'),
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final q in _seguridad)
-                    ActionChip(
-                      label: Text(q, style: const TextStyle(fontSize: 11)),
-                      onPressed: _busy ? null : () => unawaited(_run(q.split(' ')[0])),
-                    ),
-                ]),
+                _grupo('SEGURIDAD (nativos)', _seguridad),
                 const SizedBox(height: 8),
-                _seccion('SISTEMA (toybox)'),
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final q in _sistema)
-                    ActionChip(
-                      label: Text(q, style: const TextStyle(fontSize: 11)),
-                      onPressed: _busy ? null : () => unawaited(_run(q)),
-                    ),
-                ]),
+                _grupo('SISTEMA (toybox)', _sistema),
               ],
             ),
           ),
