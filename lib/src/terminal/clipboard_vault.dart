@@ -257,7 +257,17 @@ class ClipboardVault extends ChangeNotifier {
   // algún día se retira ese permiso amplio, esto es lo primero a migrar a
   // un MethodChannel + MediaStore.
 
-  static const String _exportDirAbs = '/storage/emulated/0/Download/xtr_clip';
+  static String get _exportDirAbs {
+    if (Platform.isAndroid) return '/storage/emulated/0/Download/xtr_clip';
+    if (Platform.isWindows) {
+      final u = Platform.environment['USERPROFILE'];
+      final base = (u != null && u.isNotEmpty) ? u : 'C:\\';
+      return '$base\\Downloads\\xtr_clip';
+    }
+    final h = Platform.environment['HOME'];
+    final base = (h != null && h.isNotEmpty) ? h : '/';
+    return '$base/Downloads/xtr_clip';
+  }
 
   Future<String> exportToFile(ClipboardEntry e) async {
     final dir = Directory(_exportDirAbs);

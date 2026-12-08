@@ -41,7 +41,17 @@ class SftpEntry {
 
 class SftpService {
   static const String _knownHostsRel = '/ssh_known_hosts.json';
-  static const String _downloadDirAbs = '/storage/emulated/0/Download/xtr_sftp';
+  static String get _downloadDirAbs {
+    if (Platform.isAndroid) return '/storage/emulated/0/Download/xtr_sftp';
+    if (Platform.isWindows) {
+      final u = Platform.environment['USERPROFILE'];
+      final base = (u != null && u.isNotEmpty) ? u : 'C:\\';
+      return '$base\\Downloads\\xtr_sftp';
+    }
+    final h = Platform.environment['HOME'];
+    final base = (h != null && h.isNotEmpty) ? h : '/';
+    return '$base/Downloads/xtr_sftp';
+  }
 
   final SshHost host;
   final String rootfsPath;
@@ -327,7 +337,7 @@ class SftpService {
         await sftp.mkdir(remote);
       } catch (_) {}
       await for (final e in dir.list()) {
-        final name = e.path.split('/').last;
+        final name = e.path.replaceAll('\\', '/').split('/').last;
         if (e is Directory) {
           await walk(e, '$remote/$name');
         } else if (e is File) {
@@ -338,7 +348,7 @@ class SftpService {
       }
     }
 
-    final name = localDirPath.split('/').last;
+    final name = localDirPath.replaceAll('\\', '/').split('/').last;
     final base = remoteDir == '.' ? name : '$remoteDir/$name';
     await walk(Directory(localDirPath), base);
     return files;

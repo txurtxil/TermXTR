@@ -718,7 +718,7 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       for (final localPath in localPaths) {
-        final name = localPath.split('/').last;
+        final name = localPath.replaceAll('\\', '/').split('/').last;
         await _svc.uploadFolder(localPath, _path, onProgress: (f) {
           if (mounted) {
             setState(() => _busyLabel =
@@ -818,7 +818,7 @@ class _SftpBrowserScreenState extends State<SftpBrowserScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       for (final localPath in localPaths) {
-        final fileName = localPath.split('/').last;
+        final fileName = localPath.replaceAll('\\', '/').split('/').last;
         final total = await File(localPath).length();
         setState(() => _busyLabel = 'Subiendo ${done + 1}/${localPaths.length}: $fileName');
         final remote = _path == '.' ? fileName : '$_path/$fileName';

@@ -25,7 +25,15 @@ class LocalFilePickerScreen extends StatefulWidget {
 }
 
 class _LocalFilePickerScreenState extends State<LocalFilePickerScreen> {
-  static const String _startDir = '/storage/emulated/0';
+  static String get _startDir {
+    if (Platform.isAndroid) return '/storage/emulated/0';
+    if (Platform.isWindows) {
+      final u = Platform.environment['USERPROFILE'];
+      return (u != null && u.isNotEmpty) ? u : 'C:\\';
+    }
+    final h = Platform.environment['HOME'];
+    return (h != null && h.isNotEmpty) ? h : '/';
+  }
 
   String _currentPath = _startDir;
   List<FileSystemEntity> _entries = [];
@@ -76,7 +84,7 @@ class _LocalFilePickerScreenState extends State<LocalFilePickerScreen> {
     _load(parent.isEmpty ? _startDir : parent);
   }
 
-  String _name(FileSystemEntity e) => e.path.split('/').last;
+  String _name(FileSystemEntity e) => e.path.replaceAll('\\', '/').split('/').last;
 
   void _toggle(String path) {
     setState(() {
