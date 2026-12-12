@@ -20,6 +20,8 @@ import '../ui/about_screen.dart';
 import '../monitor/map_screen.dart';
 import 'identity_service.dart';
 import 'snippets_screen.dart';
+import 'snippet.dart';
+import 'windows_pack.dart';
 import '../atlas/atlas_screen.dart';
 import 'ssh_server_screen.dart';
 import 'tunnels_screen.dart';
@@ -36,6 +38,8 @@ import '../sftp/sftp_connection_pool.dart';
 const Map<String, Color> _osColors = {
   'debian': Color(0xFFD70A53), 'ubuntu': Color(0xFFE95420),
   'raspbian': Color(0xFFC51A4A), 'generic': Color(0xFF2D5F8A),
+  'linux': Color(0xFF3A7D44), 'windows': Color(0xFF0078D4),
+  'apple': Color(0xFF555555),
 };
 
 PopupMenuEntry<String> _menuSection(String title) => PopupMenuItem<String>(
@@ -562,7 +566,22 @@ class _HostsScreenState extends State<HostsScreen> {
                 alignment: Alignment.center,
                 child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
               ),
-        title: Text(h.name, style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
+        title: Row(children: [
+          Flexible(child: Text(h.name, style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
+          // v2.100.0: badge Windows (desktop_windows, azul Microsoft).
+          if (h.osTag == 'windows') ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: const Color(0xFF0078D4), borderRadius: BorderRadius.circular(6)),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.desktop_windows, size: 12, color: Colors.white),
+                SizedBox(width: 3),
+                Text('WIN', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+              ]),
+            ),
+          ],
+        ]),
         subtitle: Text(_subtitle(h), style: const TextStyle(color: AppColors.textLo, fontSize: 12), overflow: TextOverflow.ellipsis),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1511,6 +1530,23 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
 
   InputDecoration _dec(String label, {String? hint}) => InputDecoration(labelText: label, hintText: hint, labelStyle: const TextStyle(color: AppColors.textLo), hintStyle: const TextStyle(color: AppColors.textLo), filled: true, fillColor: AppColors.cardAlt, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none));
 
+  /// v2.100.0: instala/actualiza los 20 snippets PowerShell de este host
+  /// (ids win-hostId-NN, sin duplicar al reinstalar).
+  Future<void> _installWindowsPack() async {
+    final host = widget.existing;
+    if (host == null) return;
+    final all = await SnippetStore.load();
+    final kept = all.where((s) => !s.id.startsWith('win-${host.id}-')).toList();
+    kept.addAll(windowsAdminPack(host.id));
+    final f = File('${AppPaths.base}/snippets.json');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(kept.map((s) => s.toJson()).toList()), flush: true);
+    await tmp.rename(f.path);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Pack Windows instalado: 20 snippets para ${host.name}')));
+  }
+
   Future<void> _save() async {
     final hostname = _hostname.text.trim();
     final username = _username.text.trim();
@@ -1665,6 +1701,15 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
               _groupSelector(),
               const SizedBox(height: 14),
               Wrap(spacing: 8, children: _osColors.keys.map((tag) { final selected = tag == _osTag; return ChoiceChip(label: Text(tag), selected: selected, onSelected: (_) => setState(() => _osTag = tag), selectedColor: _osColors[tag], backgroundColor: AppColors.cardAlt, labelStyle: TextStyle(color: selected ? Colors.white : AppColors.textLo, fontSize: 12)); }).toList()),
+              // v2.100.0: pack de snippets Windows Admin para este host.
+              if (_osTag == 'windows' && widget.existing != null) ...[
+                const SizedBox(height: 14),
+                SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                  onPressed: _installWindowsPack,
+                  icon: const Icon(Icons.desktop_windows, size: 18),
+                  label: const Text('Instalar pack Windows (20 snippets)'),
+                )),
+              ],
               const SizedBox(height: 18),
               SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _save, style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, padding: const EdgeInsets.symmetric(vertical: 14)), child: Text(widget.existing == null ? 'Añadir' : 'Guardar', style: const TextStyle(color: Colors.white)))),
             ],

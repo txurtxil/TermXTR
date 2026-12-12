@@ -183,6 +183,20 @@ class KeybarConfig {
     return KeyCatalog.defaultConfig;
   }
 
+  /// v2.100.0: fila Windows preseleccionada (Esc + Tab + F1-F12 visibles
+  /// delante) sobre la config del usuario, sin tocar lo guardado. Si el
+  /// usuario ya hizo visibles teclas F en su config, se respeta la suya.
+  static List<KeyConfigItem> withWindowsRow(List<KeyConfigItem> base) {
+    const row = ['esc', 'tab', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12'];
+    final userHasF = base.any((it) => it.visible && it.id.startsWith('f') && it.id.length <= 3 && int.tryParse(it.id.substring(1)) != null);
+    if (userHasF) return base;
+    return [
+      for (final id in row) KeyConfigItem(id, true),
+      for (final it in base)
+        if (!row.contains(it.id)) it,
+    ];
+  }
+
   static Future<void> save(List<KeyConfigItem> config) async {
     try {
       final f = await _file();

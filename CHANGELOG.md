@@ -1,4 +1,7 @@
 
+## v2.100.0 (2026-12-12)
+- WINDOWS PACK: badge Windows en hosts, pack de 20 snippets PowerShell por host Windows (confirmación en los que modifican/reinician) y fila keybar Esc+Tab+F1-F12 preseleccionada en hosts Windows.
+
 ## v2.40.0 (2026-11-13)
 - MAPA: SHELL INCRUSTADO - boton terminal en la barra (o 'Shell aqui' en la ficha de nodo): panel inferior con sesion SSH interactiva mientras ves el mapa. Persistencia: la ultima auditoria se guarda en map_snapshot.json y se restaura al volver (snackbar con la hora + 🔄 re-auditar) - salir del mapa ya no la pierde.
 

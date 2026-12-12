@@ -909,7 +909,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
             }).toList(),
           ),
         ),
-        if (!_sftpOpen.contains(_active)) TerminalKeybar(terminal: _active.terminal, config: _keybarConfig, onFontIncrease: () => _changeFont(1), onFontDecrease: () => _changeFont(-1), onMenu: _showSettings, onCopy: _copySelection, onPaste: _pasteClipboard),
+        if (!_sftpOpen.contains(_active)) TerminalKeybar(terminal: _active.terminal, config: _active.sourceHost.osTag == 'windows' ? KeybarConfig.withWindowsRow(_keybarConfig) : _keybarConfig, onFontIncrease: () => _changeFont(1), onFontDecrease: () => _changeFont(-1), onMenu: _showSettings, onCopy: _copySelection, onPaste: _pasteClipboard),
       ],
     );
   }

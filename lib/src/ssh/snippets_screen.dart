@@ -115,7 +115,9 @@ class _SnippetsScreenState extends State<SnippetsScreen> {
           _snippets[i] = Snippet(
               id: existing.id,
               name: name.text.trim(),
-              command: cmd.text.trim());
+              command: cmd.text.trim(),
+              needsConfirm: existing.needsConfirm,
+              hostId: existing.hostId);
         }
       }
     });
@@ -131,12 +133,44 @@ class _SnippetsScreenState extends State<SnippetsScreen> {
       SnippetRunner.run(host, command);
 
   Future<void> _run(Snippet s) async {
+    // v2.100.0: comandos que modifican/reinician piden confirmación.
+    if (s.needsConfirm) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.card,
+          title: Text('¿Ejecutar «${s.name}»?',
+              style: const TextStyle(color: AppColors.textHi)),
+          content: Text(s.command,
+              style: const TextStyle(
+                  color: AppColors.textLo,
+                  fontFamily: 'monospace',
+                  fontSize: 12)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Ejecutar')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     if (_hosts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('No hay hosts configurados')));
       return;
     }
-    final host = await showDialog<SshHost>(
+    // v2.100.0: snippet con host fijo (pack Windows) va directo, 1 toque.
+    SshHost? fixed;
+    if (s.hostId != null) {
+      for (final h in _hosts) {
+        if (h.id == s.hostId) fixed = h;
+      }
+    }
+    final host = fixed ?? await showDialog<SshHost>(
       context: context,
       builder: (ctx) => SimpleDialog(
         backgroundColor: AppColors.card,
