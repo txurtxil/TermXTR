@@ -30,6 +30,7 @@ import '../ssh/ssh_host.dart';
 import '../ssh/ssh_hosts_service.dart';
 import '../ssh/ssh_credentials_store.dart';
 import '../ssh/hosts_screen.dart';
+import '../lan/lan_scanner_screen.dart';
 import '../sftp/sftp_browser_screen.dart';
 import '../sftp/sftp_favorites_service.dart';
 
@@ -225,6 +226,13 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       if (_sftpOpen.remove(s)) return;
       _sftpOpened.add(s); _sftpOpen.add(s);
     });
+  }
+
+  /// v2.99.0 — Escáner LAN (descubrimiento + alta rápida de host).
+  void _openLanScanner() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const LanScannerScreen(),
+    ));
   }
 
   void _openHosts() {
@@ -768,6 +776,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
             children: [
               const SizedBox(width: 8),
               Expanded(child: Text('TermXTR $_appVersion', style: TextStyle(color: Colors.white70, fontSize: 14, fontFamily: 'monospace', fontWeight: FontWeight.bold))),
+              IconButton(tooltip: 'Escáner LAN', onPressed: _openLanScanner, icon: const Icon(Icons.radar, color: Colors.tealAccent, size: 22)),
               IconButton(tooltip: 'Hosts SSH / SFTP', onPressed: _openHosts, icon: const Icon(Icons.dns_rounded, color: Colors.lightBlueAccent, size: 22)),
               if (_active.sourceHost != null) IconButton(tooltip: _sftpOpen.contains(_active) ? 'Volver a la shell' : 'SFTP de este host', onPressed: () => _toggleSftp(_active), icon: Icon(_sftpOpen.contains(_active) ? Icons.terminal : Icons.folder_open, color: Colors.amberAccent, size: 22)),
               // v2.39.0 — entrada visible al menu Utilidades (antes solo doble toque)
