@@ -13,6 +13,7 @@ import '../ui/app_theme.dart';
 import 'package:flutter/services.dart';
 
 import 'identity_service.dart';
+import '../security/app_lock.dart';
 
 
 class IdentityScreen extends StatefulWidget {
@@ -96,6 +97,18 @@ class _IdentityScreenState extends State<IdentityScreen> {
   }
 
   Future<void> _regenerate() async {
+    // v2.103.0: la privada nunca se muestra ni exporta en la app; el
+    // punto sensible del vault es regenerarla (la destruye).
+    final bool allowed = await AppLockService.instance
+        .guardSensitive('Confirma para regenerar la clave');
+    if (!allowed) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Biometria requerida: cancelado')));
+      }
+      return;
+    }
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

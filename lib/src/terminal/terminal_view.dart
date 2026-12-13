@@ -34,6 +34,7 @@ import '../ssh/hosts_screen.dart';
 import '../lan/lan_scanner_screen.dart';
 import '../sftp/sftp_browser_screen.dart';
 import '../sftp/sftp_favorites_service.dart';
+import '../security/app_lock.dart';
 
 class TerminalScreen extends StatefulWidget {
   const TerminalScreen({super.key});
@@ -69,6 +70,10 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   bool _showHostsOnStartup = false;
   bool _keepAlive = true;
   bool _suggestionsEnabled = false;
+  bool _locked = false;
+  bool _lockEnabled = false;
+  DateTime? _backgroundAt;
+  String? _lockNotice;
   String? _error;
 
   // v2.13.12: clavados por IDENTIDAD de sesion, no por indice de pestana.
@@ -100,7 +105,17 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _backgroundAt = DateTime.now();
+    }
     if (state == AppLifecycleState.resumed) {
+      final DateTime? bg = _backgroundAt;
+      _backgroundAt = null;
+      if (_lockEnabled && !_locked && bg != null &&
+          DateTime.now().difference(bg) > const Duration(minutes: 2)) {
+        setState(() { _locked = true; _lockNotice = null; });
+        _tryUnlock();
+      }
       Future.delayed(const Duration(milliseconds: 150), () {
         if (mounted) {
           _focusNodes[_active]?.requestFocus();
@@ -146,13 +161,34 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       await SftpFavoritesService.instance.loadFrom(AppPaths.base);
       if (Platform.isAndroid) _initWidgetChannel();
 
+      _lockEnabled = await AppLockService.instance.loadEnabled();
       await Future.delayed(const Duration(milliseconds: 300));
       if (!mounted) return;
-      setState(() => _booting = false);
+      setState(() { _booting = false; _locked = _lockEnabled; });
+      if (_locked) _tryUnlock();
 
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = e.toString(); _booting = false; });
+    }
+  }
+
+  Future<void> _tryUnlock() async {
+    final AppLockResult r =
+        await AppLockService.instance.authenticate('Desbloquea TermXTR');
+    if (!mounted) return;
+    if (r == AppLockResult.ok) {
+      setState(() { _locked = false; _lockNotice = null; });
+    } else if (r == AppLockResult.noBiometrics) {
+      setState(() {
+        _locked = false;
+        _lockEnabled = false;
+        _lockNotice = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Biometria no disponible: bloqueo desactivado')));
+    } else {
+      setState(() => _lockNotice = 'Autenticacion cancelada o fallida');
     }
   }
 
@@ -529,6 +565,28 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
                 ),
                 if (Platform.isAndroid)
                   SwitchListTile(
+                    activeThumbColor: Colors.greenAccent, secondary: const Icon(Icons.fingerprint, color: Colors.greenAccent),
+                    title: const Text('Bloquear app con biometria', style: TextStyle(color: Colors.white)), subtitle: const Text('Al arrancar, al volver tras 2 min y para el vault de claves', style: TextStyle(color: Colors.white54)),
+                    value: _lockEnabled,
+                    onChanged: (bool value) async {
+                      if (value) {
+                        final bool avail = await AppLockService.instance.biometricsAvailable();
+                        if (!avail) {
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Registra huella/face en Android primero')));
+                          }
+                          return;
+                        }
+                        final AppLockResult r = await AppLockService.instance.authenticate('Confirma para activar el bloqueo');
+                        if (r != AppLockResult.ok) return;
+                      }
+                      await AppLockService.instance.setEnabled(value);
+                      setState(() => _lockEnabled = value);
+                      setModalState(() => _lockEnabled = value);
+                    },
+                  ),
+                if (Platform.isAndroid)
+                  SwitchListTile(
                     activeColor: Colors.greenAccent, secondary: const Icon(Icons.bolt, color: Colors.greenAccent),
                     title: const Text('Mantener sesiones en 2º plano', style: TextStyle(color: Colors.white)), subtitle: const Text('Servicio en primer plano + wake lock (notificación persistente)', style: TextStyle(color: Colors.white54)),
                     value: _keepAlive,
@@ -751,6 +809,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     if (_error != null) return Scaffold(backgroundColor: Colors.black, body: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: SingleChildScrollView(child: Text('ERROR:\n$_error', style: const TextStyle(color: Colors.red, fontFamily: 'monospace'))))));
     if (_booting) return Scaffold(backgroundColor: Colors.black, body: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('TermXTR · arranque', style: TextStyle(color: Colors.white38, fontFamily: 'monospace', fontSize: 12)), const SizedBox(height: 12), Expanded(child: ListView.builder(itemCount: _logLines.length, itemBuilder: (ctx, i) => Padding(padding: const EdgeInsets.symmetric(vertical: 1), child: Text(_logLines[i], style: TextStyle(color: _lineColor(_logLines[i]), fontFamily: 'monospace', fontSize: 13, height: 1.3))))), const SizedBox(height: 12), LinearProgressIndicator(value: _spinning ? null : _progress, backgroundColor: Colors.white10, color: Colors.greenAccent), const SizedBox(height: 8)]))));
+    if (_locked) return AppLockScreen(onRetry: _tryUnlock, notice: _lockNotice);
     return Scaffold(backgroundColor: Colors.black, body: SafeArea(child: _sessions.isEmpty ? _emptyState() : _terminalView()));
   }
 
