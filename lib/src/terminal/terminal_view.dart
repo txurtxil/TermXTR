@@ -35,6 +35,7 @@ import '../lan/lan_scanner_screen.dart';
 import '../sftp/sftp_browser_screen.dart';
 import '../sftp/sftp_favorites_service.dart';
 import '../security/app_lock.dart';
+import '../backup/encrypted_backup.dart';
 
 class TerminalScreen extends StatefulWidget {
   const TerminalScreen({super.key});
@@ -585,6 +586,9 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
                       setModalState(() => _lockEnabled = value);
                     },
                   ),
+                const ListTile(leading: Icon(Icons.lock_outline, color: Colors.greenAccent), title: Text('Backup cifrado', style: TextStyle(color: Colors.white)), subtitle: Text('Hosts, snippets e historial en un .xtrbak con contraseña', style: TextStyle(color: Colors.white54))),
+                ListTile(leading: const Icon(Icons.upload_file, color: Colors.greenAccent), title: const Text('Exportar backup', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(ctx); EncryptedBackupService.instance.exportFlow(context); }),
+                ListTile(leading: const Icon(Icons.download, color: Colors.greenAccent), title: const Text('Importar backup', style: TextStyle(color: Colors.white)), subtitle: const Text('Fusiona sin borrar nada local', style: TextStyle(color: Colors.white54)), onTap: () { Navigator.pop(ctx); EncryptedBackupService.instance.importFlow(context); }),
                 if (Platform.isAndroid)
                   SwitchListTile(
                     activeColor: Colors.greenAccent, secondary: const Icon(Icons.bolt, color: Colors.greenAccent),

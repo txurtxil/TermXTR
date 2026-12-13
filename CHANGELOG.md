@@ -1,4 +1,7 @@
 
+## v2.104.0 (2026-12-13)
+- BACKUP CIFRADO PORTABLE (.xtrbak): hosts + snippets + historial global en envelope v1 cifrado AES-256-GCM con passphrase (Argon2id), exportar/compartir e importar fusionando por id (newer wins) sin borrar nada local.
+
 ## v2.103.0 (2026-12-13)
 - BLOQUEO BIOMETRICO (local_auth): toggle en ajustes (default OFF), lock al arrancar y al volver tras >2 min en background, sin bypass PIN, auto-desactivado si se pierde la biometria; regenerar la identidad exige biometria con el toggle ON.
 ## v2.102.0 (2026-12-13)
