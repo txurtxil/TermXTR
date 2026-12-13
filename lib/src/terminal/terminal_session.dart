@@ -55,6 +55,14 @@ class TerminalSession {
   bool _started = false;
   bool _closed = false;
 
+  /// v2.101.0: sesiones persistentes (tmux). _closed=true es el cierre
+  /// intencional del usuario (dispose/restart): nunca reconecta.
+  bool _reconnecting = false;
+  int _columns = 80;
+  int _rows = 24;
+  DateTime? _shellOpenedAt;
+  final StringBuffer _earlyOutput = StringBuffer();
+
   // v2.17.0: cuando el shell remoto termina (exit) o la conexion cae, la
   // vista cierra la pestana (a lo navegador). Solo se dispara si el cierre
   // NO fue pedido por el usuario (dispose pone _closed = true).
@@ -221,6 +229,8 @@ class TerminalSession {
     if (_started) return;
     _started = true;
     _closed = false;
+    _columns = columns;
+    _rows = rows;
 
     unawaited(recorder.startSession(AppPaths.base));
 
@@ -385,7 +395,7 @@ class TerminalSession {
   /// huella del host cambio frente a la guardada en known_hosts.
   String? _hostKeyRejectInfo;
 
-  Future<void> _startSsh(int columns, int rows) async {
+  Future<bool> _startSsh(int columns, int rows, {bool reconnect = false}) async {
     final host = sourceHost;
     unawaited(CommandHistory.load(host.id));
     terminal.write('\x1b[90mConectando a ${host.username}@${host.hostname}:${host.port}...\x1b[0m\r\n');
@@ -482,24 +492,34 @@ class TerminalSession {
 
       await _ssh!.authenticated;
 
-      _shell = await _ssh!.shell(
-        pty: SSHPtyConfig(
-          type: 'xterm-256color',
-          width: columns > 0 ? columns : 80,
-          height: rows > 0 ? rows : 24,
-        ),
+      final pty = SSHPtyConfig(
+        type: 'xterm-256color',
+        width: columns > 0 ? columns : 80,
+        height: rows > 0 ? rows : 24,
       );
+      // v2.101.0: host persistente -> exec con pty de tmux (attach o crear).
+      _shell = host.persistent
+          ? await _ssh!.execute('tmux new-session -A -s xtr-main', pty: pty)
+          : await _ssh!.shell(pty: pty);
+      _shellOpenedAt = DateTime.now();
+      _earlyOutput.clear();
 
       terminal.write('\x1b[2K\r'); // borra la línea de "Conectando..."
       _shell!.stdout.listen(
         (data) {
           final s = utf8.decode(data, allowMalformed: true);
+          if (_earlyOutput.length < 2048) _earlyOutput.write(s);
           terminal.write(s);
           recorder.feed(s);
         },
         onError: (_) {},
         onDone: () {
-          if (!_closed) {
+          if (_closed) return;
+          if (host.persistent) {
+            _onPersistentChannelDone();
+            return;
+          }
+          {
             terminal.write('\r\n\x1b[90m[sesión finalizada]\x1b[0m\r\n');
             // v2.17.0: cierre remoto -> cerrar la pestana. Pausa breve
             // para que el mensaje se lea.
@@ -521,16 +541,20 @@ class TerminalSession {
       _pendingOutput.clear();
 
       final initial = host.initialPath?.trim();
-      if (initial != null && initial.isNotEmpty) {
+      // En sesion tmux persistente no se fuerza cd: la sesion puede venir
+      // de antes con su propio directorio y trabajo en curso.
+      if (!host.persistent && initial != null && initial.isNotEmpty) {
         _shell!.write(utf8.encode('cd "$initial" 2>/dev/null || cd\n'));
       }
+      return true;
     } catch (e) {
       if (_hostKeyRejectInfo != null) {
         terminal.write('\r\n\x1b[31m[conexión rechazada: la huella SSH de $_hostKeyRejectInfo cambió]\x1b[0m\r\n');
         terminal.write('\x1b[90mSi el servidor fue reinstalado, borra la entrada antigua en Hosts → ⋮ → Hosts conocidos y reconecta.\x1b[0m\r\n');
         terminal.write('\x1b[90mSi NO esperabas este cambio, no continues: podria ser un ataque (MITM).\x1b[0m\r\n');
-        return;
+        return false;
       }
+      if (reconnect) return false;
       final msg = e.toString().replaceAll('\n', ' ');
       terminal.write('\r\n\x1b[31m[conexión fallida: $msg]\x1b[0m\r\n');
       // v2.41.0: aviso específico si se usó la identidad de la app
@@ -547,6 +571,74 @@ class TerminalSession {
         terminal.write(
             '\x1b[90mCausas típicas: (1) la clave del host no está autorizada en el servidor, (2) la identidad de la app no está en authorized_keys del servidor (copia la pública en \x1b[0m\x1b[33mHosts → ⋮ → Identidad SSH\x1b[0m\x1b[90m), (3) falta la contraseña (guárdala en Hosts → editar).\x1b[0m\r\n');
       }
+      return false;
+    }
+  }
+
+  /// v2.101.0: el canal tmux murio sin cierre intencional. Si fue al
+  /// instante y la salida huele a tmux ausente, aviso y fin (sin bucle).
+  /// Si no, reconexion automatica con re-attach.
+  void _onPersistentChannelDone() {
+    final opened = _shellOpenedAt;
+    final early = _earlyOutput.toString().toLowerCase();
+    final quickDeath = opened != null &&
+        DateTime.now().difference(opened) < const Duration(seconds: 2);
+    final tmuxMissing = early.contains('command not found') ||
+        early.contains('not found') ||
+        early.contains('no such file');
+    if (quickDeath && tmuxMissing) {
+      terminal.write(
+          '\r\n\x1b[31m[tmux no está en el servidor; activa modo normal en la ficha del host]\x1b[0m\r\n');
+      _notifyEndedSoon();
+      return;
+    }
+    if (_reconnecting) return;
+    unawaited(_reconnectLoop());
+  }
+
+  void _notifyEndedSoon() {
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (!_closed && !_endedNotified) {
+        _endedNotified = true;
+        onSessionEnded?.call();
+      }
+    });
+  }
+
+  /// v2.101.0: 5 reintentos (2/4/8/16/32 s) re-ejecutando la conexion
+  /// completa con re-attach a tmux. Cierre intencional (_closed) aborta.
+  Future<void> _reconnectLoop() async {
+    _reconnecting = true;
+    const waits = <int>[2, 4, 8, 16, 32];
+    try {
+      for (var i = 0; i < waits.length; i++) {
+        if (_closed) return;
+        terminal.write(
+            '\r\n\x1b[33m⚠ conexión perdida — reconectando (intento ${i + 1}/5)...\x1b[0m\r\n');
+        await Future<void>.delayed(Duration(seconds: waits[i]));
+        if (_closed) return;
+        try {
+          _shell?.close();
+        } catch (_) {}
+        _shell = null;
+        try {
+          _ssh?.close();
+        } catch (_) {}
+        _ssh = null;
+        final bool ok = await _startSsh(_columns, _rows, reconnect: true);
+        if (_closed) return;
+        if (ok) {
+          terminal.write(
+              '\r\n\x1b[32m✔ reconectado — sesión tmux restaurada\x1b[0m\r\n');
+          return;
+        }
+        if (_hostKeyRejectInfo != null) return;
+      }
+      terminal.write(
+          '\r\n\x1b[31m[Sesión perdida; vuelve a conectar desde la ficha del host]\x1b[0m\r\n');
+      _notifyEndedSoon();
+    } finally {
+      _reconnecting = false;
     }
   }
 

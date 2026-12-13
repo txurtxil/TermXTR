@@ -1479,6 +1479,7 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
   late final TextEditingController _name, _hostname, _port, _username, _password, _initialPath;
   String _osTag = 'generic';
   bool _obscurePassword = true;
+  bool _persistent = false;
 
   /// Claves importadas en el almacén de la app (solo nombres de fichero).
   List<String> _keys = [];
@@ -1498,6 +1499,7 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
     _initialPath = TextEditingController(text: e?.initialPath ?? '');
     _password = TextEditingController();
     _osTag = e?.osTag ?? 'generic';
+    _persistent = e?.persistent ?? false;
     _group = (e?.group != null && e!.group!.isNotEmpty) ? e.group : null;
     // keyPath guardado: '/keys/<nombre>' (o legacy '/root/.ssh/<nombre>').
     _selectedKey = e?.keyPath?.split('/').last;
@@ -1561,10 +1563,10 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
     String hostId;
     if (widget.existing != null) {
       hostId = widget.existing!.id;
-      await SshHostsService.instance.update(widget.existing!.copyWith(name: name, hostname: hostname, port: port, username: username, keyPath: keyPath.isEmpty ? null : keyPath, initialPath: initialPath.isEmpty ? null : initialPath, osTag: _osTag, group: _group, clearGroup: _group == null));
+      await SshHostsService.instance.update(widget.existing!.copyWith(name: name, hostname: hostname, port: port, username: username, keyPath: keyPath.isEmpty ? null : keyPath, initialPath: initialPath.isEmpty ? null : initialPath, osTag: _osTag, group: _group, clearGroup: _group == null, persistent: _persistent));
     } else {
       hostId = SshHostsService.instance.newId();
-      await SshHostsService.instance.add(SshHost(id: hostId, name: name, hostname: hostname, port: port, username: username, keyPath: keyPath.isEmpty ? null : keyPath, initialPath: initialPath.isEmpty ? null : initialPath, osTag: _osTag, group: _group));
+      await SshHostsService.instance.add(SshHost(id: hostId, name: name, hostname: hostname, port: port, username: username, keyPath: keyPath.isEmpty ? null : keyPath, initialPath: initialPath.isEmpty ? null : initialPath, osTag: _osTag, group: _group, persistent: _persistent));
     }
     
     await SshCredentialsStore.savePassword(hostId, password);
@@ -1699,7 +1701,15 @@ class _HostEditorSheetState extends State<_HostEditorSheet> {
               TextField(controller: _initialPath, style: const TextStyle(color: AppColors.textHi), decoration: _dec('Carpeta inicial (opcional)', hint: '/  o  /var/www')),
               const SizedBox(height: 10),
               _groupSelector(),
-              const SizedBox(height: 14),
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sesión persistente (tmux)', style: TextStyle(color: AppColors.textHi, fontSize: 14)),
+                subtitle: const Text('Sobrevive a cortes de red. Requiere tmux instalado en el servidor', style: TextStyle(color: AppColors.textLo, fontSize: 12)),
+                value: _persistent,
+                onChanged: (bool v) => setState(() => _persistent = v),
+              ),
+              const SizedBox(height: 8),
               Wrap(spacing: 8, children: _osColors.keys.map((tag) { final selected = tag == _osTag; return ChoiceChip(label: Text(tag), selected: selected, onSelected: (_) => setState(() => _osTag = tag), selectedColor: _osColors[tag], backgroundColor: AppColors.cardAlt, labelStyle: TextStyle(color: selected ? Colors.white : AppColors.textLo, fontSize: 12)); }).toList()),
               // v2.100.0: pack de snippets Windows Admin para este host.
               if (_osTag == 'windows' && widget.existing != null) ...[

@@ -1,3 +1,5 @@
+## v2.101.0 (2026-12-13)
+- Sesiones persistentes via tmux (Mosh casero): toggle por host, exec tmux new-session -A -s xtr-main y auto-reconexion 5 intentos con re-attach.
 
 ## v2.100.0 (2026-12-12)
 - WINDOWS PACK: badge Windows en hosts, pack de 20 snippets PowerShell por host Windows (confirmación en los que modifican/reinician) y fila keybar Esc+Tab+F1-F12 preseleccionada en hosts Windows.

@@ -25,9 +25,13 @@ class SshHost {
   /// aqui. Se incluye en el backup/export del host.
   Map<String, dynamic>? audit;
 
+  /// v2.101.0: sesion persistente via tmux en el servidor (sobrevive a
+  /// cortes de red con re-attach automatico).
+  bool persistent;
+
   SshHost({
     required this.id, required this.name, required this.hostname, this.port = 22,
-    required this.username, this.keyPath, this.initialPath, this.osTag = 'generic', this.lastUsed, this.jumpHostId, this.macAddress, this.group, this.audit,
+    required this.username, this.keyPath, this.initialPath, this.osTag = 'generic', this.lastUsed, this.jumpHostId, this.macAddress, this.group, this.audit, this.persistent = false,
   });
 
   // v14.24: los comandos shell (toSshCommand/sshpass) desaparecen con el
@@ -43,6 +47,7 @@ class SshHost {
       if (macAddress != null && macAddress!.isNotEmpty) 'macAddress': macAddress,
         if (group != null && group!.isNotEmpty) 'group': group,
         if (audit != null) 'audit': audit,
+        if (persistent) 'persistent': true,
         'osTag': osTag, if (lastUsed != null) 'lastUsed': lastUsed!.toIso8601String(),
       };
 
@@ -60,11 +65,12 @@ class SshHost {
         macAddress: j['macAddress'] as String?,
         group: j['group'] as String?,
         audit: j['audit'] as Map<String, dynamic>?,
+        persistent: j['persistent'] as bool? ?? false,
       );
 
   SshHost copyWith({
     String? name, String? hostname, int? port, String? username,
-    String? keyPath, String? initialPath, String? osTag, String? jumpHostId, bool clearJump = false, String? macAddress, String? group, bool clearGroup = false,
+    String? keyPath, String? initialPath, String? osTag, String? jumpHostId, bool clearJump = false, String? macAddress, String? group, bool clearGroup = false, bool? persistent,
   }) {
     return SshHost(
       id: id, name: name ?? this.name, hostname: hostname ?? this.hostname, port: port ?? this.port,
@@ -73,6 +79,8 @@ class SshHost {
       jumpHostId: clearJump ? null : (jumpHostId ?? this.jumpHostId),
       macAddress: macAddress ?? this.macAddress,
       group: clearGroup ? null : (group ?? this.group),
+      audit: audit,
+      persistent: persistent ?? this.persistent,
     );
   }
 }
