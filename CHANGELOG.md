@@ -1,3 +1,6 @@
+## v2.102.0 (2026-12-13)
+- Historial global con buscador (Ctrl-R): MRU 2000 entre hosts, dedup, atomic write, boton Historial en keybar e insercion en linea sin enviar.
+
 ## v2.101.0 (2026-12-13)
 - Sesiones persistentes via tmux (Mosh casero): toggle por host, exec tmux new-session -A -s xtr-main y auto-reconexion 5 intentos con re-attach.
 

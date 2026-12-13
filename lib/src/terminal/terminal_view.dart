@@ -12,6 +12,7 @@ import 'package:xterm/xterm.dart';
 
 import '../storage/app_paths.dart';
 import 'terminal_keybar.dart';
+import 'global_history.dart';
 import 'terminal_aliases.dart';
 import '../atlas/atlas_screen.dart';
 import '../atlas/antenas_screen.dart';
@@ -181,6 +182,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
     final s = TerminalSession(host.name, sourceHost: host, password: pwd);
     // v2.17.0: si el shell remoto termina (exit) o la conexion cae, cerrar
     // la pestana automaticamente, a lo navegador.
+    s.onHistoryRequest = () => _showGlobalHistory(s);
     s.onSessionEnded = () {
       final i = _sessions.indexOf(s);
       if (i >= 0 && mounted) _closeSession(i);
@@ -559,6 +561,80 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   /// Portapapeles guardados (ClipboardVault): existía grabando desde hace
   /// versiones pero NO tenía entrada en ningún menú — quedó cableado aquí
   /// y en Utilidades en v14.22.
+  /// v2.102.0: buscador de historial global (bottom-sheet, no pantalla).
+  /// Al tocar una entrada se INSERTA en la linea actual sin enviar.
+  void _showGlobalHistory(TerminalSession s) {
+    showModalBottomSheet<void>(
+      context: context, backgroundColor: const Color(0xFF1A1A1A),
+      isScrollControlled: true,
+      builder: (ctx) {
+        String query = '';
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheet) {
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.of(sheetCtx).viewInsets.bottom),
+                child: SizedBox(
+                  height: MediaQuery.of(sheetCtx).size.height * 0.6,
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        child: TextField(
+                          autofocus: true,
+                          style: const TextStyle(color: Colors.white, fontFamily: 'monospace'),
+                          decoration: const InputDecoration(
+                            hintText: 'Buscar en el historial global…',
+                            hintStyle: TextStyle(color: Colors.white38),
+                            prefixIcon: Icon(Icons.history, color: Colors.greenAccent),
+                            enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                            focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.greenAccent)),
+                          ),
+                          onChanged: (v) => setSheet(() => query = v),
+                        ),
+                      ),
+                      Expanded(
+                        child: FutureBuilder<List<GlobalHistoryEntry>>(
+                          future: GlobalHistoryService.instance.search(query),
+                          builder: (fbCtx, snap) {
+                            if (!snap.hasData) {
+                              return const Center(child: CircularProgressIndicator(color: Colors.greenAccent));
+                            }
+                            final items = snap.data!;
+                            if (items.isEmpty) {
+                              return const Center(child: Text('Sin resultados', style: TextStyle(color: Colors.white54)));
+                            }
+                            return ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (itemCtx, i) {
+                                final e = items[i];
+                                final d = DateTime.fromMillisecondsSinceEpoch(e.ts);
+                                final fecha = '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(e.cmd, style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                  subtitle: Text('${e.host} · $fecha', style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    s.insertLine(e.cmd);
+                                  },
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _openClipboardVault(TerminalSession s) {
     showClipboardVault(
       context,
@@ -909,7 +985,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
             }).toList(),
           ),
         ),
-        if (!_sftpOpen.contains(_active)) TerminalKeybar(terminal: _active.terminal, config: _active.sourceHost.osTag == 'windows' ? KeybarConfig.withWindowsRow(_keybarConfig) : _keybarConfig, onFontIncrease: () => _changeFont(1), onFontDecrease: () => _changeFont(-1), onMenu: _showSettings, onCopy: _copySelection, onPaste: _pasteClipboard),
+        if (!_sftpOpen.contains(_active)) TerminalKeybar(terminal: _active.terminal, config: _active.sourceHost.osTag == 'windows' ? KeybarConfig.withWindowsRow(_keybarConfig) : _keybarConfig, onFontIncrease: () => _changeFont(1), onFontDecrease: () => _changeFont(-1), onMenu: _showSettings, onCopy: _copySelection, onPaste: _pasteClipboard, onHistory: () => _showGlobalHistory(_active)),
       ],
     );
   }

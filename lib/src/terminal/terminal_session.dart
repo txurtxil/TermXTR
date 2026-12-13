@@ -7,6 +7,7 @@ import 'package:dartssh2/dartssh2.dart';
 import '../ssh/ssh_host.dart';
 import '../ssh/identity_service.dart';
 import 'command_history.dart';
+import 'global_history.dart';
 import '../ssh/ssh_credentials_store.dart';
 import '../ssh/ssh_hosts_service.dart';
 import '../monitor/monitor_service.dart';
@@ -67,6 +68,21 @@ class TerminalSession {
   // vista cierra la pestana (a lo navegador). Solo se dispara si el cierre
   // NO fue pedido por el usuario (dispose pone _closed = true).
   void Function()? onSessionEnded;
+
+  /// v2.102.0: Ctrl-R interceptado -> la vista abre el buscador de
+  /// historial global. Si es null, Ctrl-R va al shell como siempre.
+  void Function()? onHistoryRequest;
+
+  /// v2.102.0: inserta [cmd] en la linea de entrada actual sin enviar:
+  /// Ctrl-U borra lo tecleado en remoto y se escribe el comando; el
+  /// usuario pulsa Enter cuando quiera.
+  void insertLine(String cmd) {
+    _handleOutput('\x15');
+    currentLine = '';
+    suggestion = null;
+    _updateSuggestion();
+    _handleOutput(cmd);
+  }
   bool _endedNotified = false;
 
   /// Entrada del usuario que llega antes de que la shell SSH esté lista
@@ -267,6 +283,9 @@ class TerminalSession {
       final cmd = currentLine.trim();
       if (cmd.length > 1 && !cmd.startsWith(' ')) {
         unawaited(CommandHistory.add(sourceHost.id, cmd));
+        // v2.102.0: tambien al historial global (solo >2 chars, lo
+        // filtra el servicio).
+        unawaited(GlobalHistoryService.instance.add(cmd, sourceHost.name));
       }
       currentLine = '';
       suggestion = null;
@@ -312,6 +331,11 @@ class TerminalSession {
   }
 
   void _handleOutput(String data) {
+    // v2.102.0: Ctrl-R abre el historial global (si la vista lo cableo).
+    if (data == '\x12' && onHistoryRequest != null) {
+      onHistoryRequest!();
+      return;
+    }
     if (data == '\t' && suggestion != null) {
       acceptSuggestion();
       return;
@@ -323,6 +347,7 @@ class TerminalSession {
       final expanded = TerminalAliases.match(typed);
       if (expanded != null) {
         CommandHistory.add(sourceHost.id, expanded);
+        unawaited(GlobalHistoryService.instance.add(expanded, sourceHost.name));
         currentLine = '';
         suggestion = null;
         _updateSuggestion();

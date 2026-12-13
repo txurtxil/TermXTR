@@ -5,7 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:xterm/xterm.dart';
 
 /// Tipo de acción de una tecla de la barra.
-enum KeyAction { sendKey, sendChar, ctrlChar, toggleCtrl, fontInc, fontDec, copy, paste }
+enum KeyAction { sendKey, sendChar, ctrlChar, toggleCtrl, fontInc, fontDec, copy, paste, history }
 
 /// Definición de una tecla del catálogo (qué es y qué hace).
 class KeyDef {
@@ -49,6 +49,7 @@ class KeyCatalog {
     KeyDef('pipe', '|', KeyAction.sendChar, text: '|'),
     KeyDef('copy', 'Copiar', KeyAction.copy, icon: Icons.copy_outlined, accent: true),
     KeyDef('paste', 'Pegar', KeyAction.paste, icon: Icons.paste_outlined, accent: true),
+    KeyDef('history', 'Historial', KeyAction.history, icon: Icons.history, accent: true),
     KeyDef('slash', '/', KeyAction.sendChar, text: '/'),
     KeyDef('dash', '-', KeyAction.sendChar, text: '-'),
     KeyDef('tilde', '~', KeyAction.sendChar, text: '~'),
@@ -102,6 +103,7 @@ class KeyCatalog {
         KeyConfigItem('pipe', true),
         KeyConfigItem('copy', true),
         KeyConfigItem('paste', true),
+        KeyConfigItem('history', true),
         KeyConfigItem('slash', true),
         KeyConfigItem('dash', true),
         KeyConfigItem('tilde', true),

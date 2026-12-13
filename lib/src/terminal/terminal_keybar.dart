@@ -13,6 +13,7 @@ class TerminalKeybar extends StatefulWidget {
   final VoidCallback? onMenu;
   final VoidCallback? onCopy;
   final Future<void> Function()? onPaste;
+  final VoidCallback? onHistory;
 
   const TerminalKeybar({
     super.key,
@@ -23,6 +24,7 @@ class TerminalKeybar extends StatefulWidget {
     this.onMenu,
     this.onCopy,
     this.onPaste,
+    this.onHistory,
   });
 
   @override
@@ -68,6 +70,9 @@ class _TerminalKeybarState extends State<TerminalKeybar> {
         break;
       case KeyAction.paste:
         widget.onPaste?.call();
+        break;
+      case KeyAction.history:
+        widget.onHistory?.call();
         break;
     }
   }
