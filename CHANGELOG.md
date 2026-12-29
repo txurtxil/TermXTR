@@ -1,4 +1,7 @@
 
+## v2.105.0 (2026-12-29)
+- CONSOLIDACION (sin feature nueva): README al dia (estaba en v2.0.0), retirada la pantalla muerta ConnMapScreen sin lanzadores ni imports y limpieza de imports y variables muertas en monitor/connmap reduciendo issues de analyze.
+
 ## v2.104.0 (2026-12-13)
 - BACKUP CIFRADO PORTABLE (.xtrbak): hosts + snippets + historial global en envelope v1 cifrado AES-256-GCM con passphrase (Argon2id), exportar/compartir e importar fusionando por id (newer wins) sin borrar nada local.
 

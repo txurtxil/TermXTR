@@ -4,16 +4,13 @@
 // discos, directorios, carga/memoria, servicios fallidos y Oracle.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import '../ui/app_theme.dart';
 
 import '../ssh/ssh_host.dart';
 import 'monitor_models.dart';
 import '../sftp/sftp_favorites_service.dart';
-import '../storage/app_paths.dart';
 import 'ghost_config.dart';
 import 'ghost_settings.dart';
 import 'alert_service.dart';

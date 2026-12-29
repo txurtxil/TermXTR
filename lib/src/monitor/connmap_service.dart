@@ -135,7 +135,6 @@ class ConnMapService {
     }
 
     for (final h in hosts) {
-      final sw = Stopwatch()..start();
       onLog?.call('\${h.name}: conectando…');
       try {
         final conn = await SshConnector.connect(h,

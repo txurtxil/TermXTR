@@ -8,10 +8,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartssh2/dartssh2.dart';
-
-import '../ssh/identity_service.dart';
-import '../ssh/ssh_credentials_store.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/ssh_host.dart';
 import '../sftp/sftp_favorites_service.dart';

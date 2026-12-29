@@ -9,7 +9,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:xterm/xterm.dart';
 
 import '../ssh/ssh_connector.dart';
@@ -18,7 +17,6 @@ import '../ssh/ssh_host.dart';
 import '../ssh/ssh_hosts_service.dart';
 import '../storage/app_paths.dart';
 import '../terminal/terminal_session.dart';
-import '../terminal/terminal_view.dart';
 import '../ui/app_theme.dart';
 import 'connmap_service.dart';
 import 'maneuvers.dart';
